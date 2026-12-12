@@ -1,4 +1,5 @@
 #include "app.h"
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +57,31 @@ void g_text(HDC dc, const wchar_t *s, RECT r, UINT flags, COLORREF c) {
     SetTextColor(dc, c); DrawTextW(dc, s, -1, &r, flags);
 }
 
+/* Rounded + translucent windows. Winlator / Wine paint the part of a window that lies outside a SetWindowRgn region solid black,
+ * so the shape is made with per-pixel alpha instead: the window is drawn into a 32-bit DIB, the corner pixels get alpha 0 (smooth
+ * edge), everything else gets the glass opacity, and UpdateLayeredWindow shows it. */
+int g_round_alpha_on(void) { return strcmp(cfg_str("round_method"), "region") != 0; }
+HBITMAP g_dib(HDC dc, int w, int h, void **bits) {
+    BITMAPINFO bi; memset(&bi, 0, sizeof bi); bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    return CreateDIBSection(dc, &bi, DIB_RGB_COLORS, bits, NULL, 0);
+}
+void g_present_alpha(HWND hwnd, HDC mem, void *bits, int w, int h, int ew, int opacity) {
+    DWORD *px = (DWORD *)bits; int r = ew / 2; if (r > w / 2) r = w / 2; if (r > h / 2) r = h / 2; if (r < 0) r = 0; if (opacity > 255) opacity = 255; if (opacity < 1) opacity = 1;
+    for (int y = 0; y < h; y++) {
+        int cy = y < r ? r : (y >= h - r ? h - 1 - r : -1);
+        for (int x = 0; x < w; x++) {
+            int a = opacity, cx = x < r ? r : (x >= w - r ? w - 1 - r : -1);
+            if (cx >= 0 && cy >= 0) { double dx = x - cx, dy = y - cy, cov = r - sqrt(dx * dx + dy * dy) + 0.5; if (cov <= 0) a = 0; else if (cov < 1) a = (int)(a * cov); }
+            DWORD c = px[(size_t)y * w + x];
+            if (a >= 255) px[(size_t)y * w + x] = c | 0xFF000000u;
+            else if (a <= 0) px[(size_t)y * w + x] = 0;
+            else { DWORD rr = ((c >> 16) & 255) * (DWORD)a / 255, gg = ((c >> 8) & 255) * (DWORD)a / 255, bb = (c & 255) * (DWORD)a / 255; px[(size_t)y * w + x] = ((DWORD)a << 24) | (rr << 16) | (gg << 8) | bb; }   /* premultiplied */
+        }
+    }
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE); if (!(ex & WS_EX_LAYERED)) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+    HDC scr = GetDC(NULL); POINT p0 = { 0, 0 }; SIZE sz = { w, h }; BLENDFUNCTION bf; bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA;
+    UpdateLayeredWindow(hwnd, scr, NULL, &sz, mem, &p0, 0, &bf, ULW_ALPHA); ReleaseDC(NULL, scr);
+}
 void apply_glass(HWND h, int on, int pct) {
     LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
     if (on) {

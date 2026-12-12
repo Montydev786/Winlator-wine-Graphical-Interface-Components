@@ -5,7 +5,7 @@
 
 static const struct { const char *id, *label; } EL[E_COUNT] = {
     { "start", "Start button" }, { "search", "Search box" }, { "desk", "Show desktop button" },
-    { "preview", "Window list button" }, { "clock", "Date and time" }, { "tray", "Tray icons" }, { "mode", "Desktop / normal mode button" }, { "notif", "Notification / quick panel button" },
+    { "preview", "Window list button" }, { "clock", "Date and time" }, { "tray", "Tray icons" }, { "mode", "Desktop / normal mode button" }, { "notif", "Quick settings button" },
     { "btn1", "Custom button 1" }, { "btn2", "Custom button 2" }, { "btn3", "Custom button 3" }, { "btn4", "Custom button 4" },
     { "tx1", "Text 1" }, { "tx2", "Text 2" }, { "tx3", "Text 3" }, { "apps", "Taskbar apps (icons and titles)" },
     { "sm_user", "Start: profile" }, { "sm_add", "Start: add app button" }, { "sm_search", "Start: search box" },

@@ -12,6 +12,20 @@ Command line: `WinShell.exe [--game] [--restart] [--open <path>]`.
 
 Local: `sudo apt install gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 && make`. Without MinGW: `tools/syntax-check/check.sh` type-checks everything against stub headers.
 
+## Update (1.4)
+- **Black corners fixed (screenshot):** Winlator / Wine paint everything outside a `SetWindowRgn` shape solid black. Rounded windows (taskbar, Start panel) now use per-pixel transparency instead: the corner pixels really are transparent (smooth edge) and the glass opacity is part of the same image. Glass and corners > "Corner method" (per-pixel is the default; "Window shape" is the old way).
+- **Start panel attached to the screen / taskbar edge** (Start panel page, "Attach..."): flush with the screen edge and the taskbar edge, no gap; not used when the taskbar is centred.
+- **Dice shuffle buttons:** two separate buttons next to the right-pane switch: dice with 5 pips = Start tiles, dice with 3 pips = app list.
+- **Pin button:** one button cycles off, pin, double pin. Double pin keeps the window above every other program's window (re-asserted several times a second). Needs "Pin button also has a double-pin state" on (Title bar page).
+- **Reveal bar on + maximise button:** with "Automatically hide the taskbar and show the reveal bar" on, the custom title bar's maximise button makes the window fill the whole screen.
+- **Animations, second pass:** new windows are hidden the moment they are created and the snapshot takes over (no flash); minimise starts the snapshot before the real window leaves; restore hides the real window before it comes back.
+- **Wine controls:** Apply button, and save / load a Wine control theme file (`.wsctrl` in D:\Games\WinTaskbarByMonty).
+- **Quick settings** (was the notification panel): choose your own tiles: a switch for ANY on/off setting, a shortcut to ANY Settings page, or a built-in action. Settings > Quick settings, reorder with v / ^.
+- **Move added apps:** every list row has v / ^ arrows (taskbar apps, tray apps, auto-start, Start list ...); fake apps have Move up / Move down.
+- **Settings reorganised:** groups Look, Taskbar, Start panel, Quick settings and apps, Desktop, Title bar, Wine controls, System. The OS theme lives in Personalization; Start button, search and clock are one page; the Start panel's style is part of the Start panel page.
+
+Not verified: type-checked only. The per-pixel corners, the double-pin lock and the pre-hide animation need a real test on Winlator; send a screenshot and `winshell.log` if anything is off. Sliders can not be added to the quick settings yet (switches, page shortcuts and actions only).
+
 ## Update (1.3)
 - **Stale files:** the last GitHub build still compiled `gamemode.c` (uploading a zip over a repo does not delete files that were removed). The Makefile now ignores `src/gamemode.c` and `src/dwm.c`, and the remaining compiler warnings are fixed. You can also delete those two files from the repo.
 - **Fix glitchy / stacked elements:** Settings > Layout editor page, the layout editor ("Fix stacked / glitchy elements"), and a "Fix layout" tile in the Quick panel. When two taskbar or Start-panel elements cover each other, the later one goes back to automatic placement; the desktop is re-arranged.

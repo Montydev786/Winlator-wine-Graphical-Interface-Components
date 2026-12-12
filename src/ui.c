@@ -13,7 +13,7 @@ enum { D_HEAD, D_INFO, D_BOOL, D_SLIDER, D_FSLIDER, D_CHOICE, D_COLOR, D_STR, D_
 enum { A_OS_APPLY = 1, A_SHUFFLE_THEME, A_SHUFFLE_TILES, A_EDIT_TASKBAR, A_EDIT_START, A_RESET_LAYOUT, A_OPEN_CFG,
        A_RELOAD, A_RESTART, A_SYS_RESET, A_PANE_RESET, A_RESET_ELEMS, A_DESK_ADD, A_DESK_TILE, A_DESK_CLOCK, A_DESK_CAL, A_DESK_SYS, A_DESK_ARRANGE,
        A_DESK_SYNC, A_DESK_CLEAR, A_GAME_OPEN, A_GAME_ADD, A_RANDOM_OS, A_RANDOM_ALL, A_PILL_SHUFFLE, A_BACKUP_SAVE, A_BACKUP_RESTORE, A_SKIN_SAVE, A_SKIN_DEL, A_FAKE_ADD, A_DESK_IMAGE, A_ORD_CAT, A_ORD_DIV, A_ORD_APP, A_ORD_LIST, A_DESK_SHUF_TILES, A_DESK_SHUF_ICONS, A_SYS_SHUFFLE, A_LIST_SHUFFLE, A_DEFTB_SET, A_DEFTB_RESTORE, A_RUNLINE_SHUFFLE, A_DESK_ACLOCK_C, A_DESK_ACLOCK_S, A_DESK_SELALL,
-       A_LOOK_SAVE, A_LOOK_APPLY, A_RESET_ALL, A_ICON_SHUFFLE, A_OPEN_LOG, A_ABOUT, A_SKIN_REROLL, A_FIX_LAYOUT, A_GAME_DEL = 1000, A_FAKE_BASE = 2000, A_BUILTIN_BASE = 3000 };
+       A_LOOK_SAVE, A_LOOK_APPLY, A_RESET_ALL, A_ICON_SHUFFLE, A_OPEN_LOG, A_ABOUT, A_SKIN_REROLL, A_FIX_LAYOUT, A_CTRL_APPLY, A_CTRL_SAVE, A_CTRL_LOAD, A_QS_TOGGLE, A_QS_PAGE, A_QS_BUILTIN, A_QS_RESET, A_GAME_DEL = 1000, A_FAKE_BASE = 2000, A_BUILTIN_BASE = 3000 };
 
 typedef struct { int type; const char *key, *label; int a, b; const char *opts; } Def;
 typedef struct { int type; char key[64]; char label[170]; char opts[900]; int a, b; int y, h; } Item;
@@ -74,6 +74,7 @@ static Item *add(int type, const char *key, const char *label, int a, int b, con
     return it;
 }
 static void add_defs(const Def *d, int n) { for (int i = 0; i < n; i++) add(d[i].type, d[i].key, d[i].label, d[i].a, d[i].b, d[i].opts); }
+static void array_swap(const char *key, int i, int j);
 static void add_list(const char *key, const char *label, const char *filter) {
     JNode *arr = cfg_node(key); int i = 0;
     for (JNode *c = arr ? arr->child : NULL; c; c = c->next, i++) { Item *it = add(D_LISTROW, key, c->s ? c->s : "", i, 0, filter); (void)it; }
@@ -89,12 +90,6 @@ static char *join_opts(char *buf, int n, const char *prefix, int count, const ch
     return buf;
 }
 
-static void build_os(void) {
-    static char o[900]; join_opts(o, 900, "", os_theme_count(), os_theme_name, os_theme_label);
-    add(D_INFO, "", "One choice restyles the taskbar, Start panel, window title bars, fonts and glass. Pick an operating system and press Apply.", 0, 0, NULL);
-    add(D_CHOICE, "os_theme", "Operating system theme", 0, 0, o);
-    add(D_BUTTON, "", "Apply this OS theme", A_OS_APPLY, 0, NULL);
-}
 static void build_personal(void) {
     static char o[900]; o[0] = 0; int len = 0;
     for (int i = 0; i < theme_count(); i++) len += snprintf(o + len, sizeof o - (size_t)len, "%s%s", i ? "|" : "", theme_name(i));
@@ -147,6 +142,8 @@ static void build_sys(void) {
         add(D_SYSCLR, "", sys_slot_label(i), i, 0, NULL);
     }
     add(D_BUTTON, "", "Clear my colour changes (back to the preset)", A_SYS_RESET, 0, NULL); add(D_BUTTON, "", "Random colour shuffle", A_SYS_SHUFFLE, 0, NULL);
+    add(D_HEAD, "", "Apply, save and restore", 0, 0, NULL); add(D_BUTTON, "", "Apply the Wine control colours now", A_CTRL_APPLY, 0, NULL);
+    add(D_BUTTON, "", "Save this Wine control theme to a file...", A_CTRL_SAVE, 0, NULL); add(D_BUTTON, "", "Load a Wine control theme file...", A_CTRL_LOAD, 0, NULL);
 }
 static void build_skin(void) {
     static char o[900]; join_opts(o, 900, "", skin_theme_count(), skin_theme_name, skin_theme_label);
@@ -155,7 +152,7 @@ static void build_skin(void) {
         S_("skin_icon_size", "Window icon size (0 = automatic, px)", 0, 40), S_("skin_min_size", "Minimise icon size %", 20, 90), S_("skin_max_size", "Maximise / restore icon size %", 20, 90), S_("skin_close_size", "Close icon size %", 20, 90), S_("skin_extra_size", "Pin / snap / roll-up icon size %", 20, 90), C_("skin_title_align", "Title text alignment", "auto|left|center|right"), C_("skin_icon_pos", "Window icon position", "auto|left|title=Next to title|off"), C_("skin_buttons_side", "Buttons side", "auto|left|right"), K_("skin_color", "Title bar colour (empty = theme)"),
         B_("skin_btn_pin", "Pin (always on top) button"), B_("skin_btn_snap", "Snap button"), B_("skin_btn_shade", "Roll-up button"),
         B_("skin_click_anim", "Click animation on buttons"), B_("skin_autopin", "Pin the focused window automatically (its title bar stays on top while focused)"),
-        B_("skin_btn_pin2", "Double pin button (stays on top even when it loses focus; auto-pin leaves it alone)"), S_("skin_pin2_size", "Double pin icon size %", 20, 90),
+        B_("skin_btn_pin2", "Pin button also has a double-pin state: off, pin, double pin (locks the window above ALL other windows)"), S_("skin_pin2_size", "Double pin icon size %", 20, 90),
         B_("skin_drag_max", "Drag a window's title bar to the top of the screen to maximise it"), B_("skin_drag_restore", "Drag a maximised window's title bar to restore it"),
         H_("Random title bar colours"), B_("skin_random_color", "Each window gets its own random title bar colour"), B_("skin_random_gradient", "Random gradient on each window's title bar"), X_(A_SKIN_REROLL, "Re-roll the random colours and gradients"), H_("Button hover colours (empty = theme)"),
         K_("skin_btn_hover.min", "Minimise hover"), K_("skin_btn_hover.max", "Maximise / restore hover"), K_("skin_btn_hover.close", "Close hover"),
@@ -192,7 +189,8 @@ static void build_fake(void) {
         snprintf(k, 64, "fake_apps.%d.name", i); add(D_STR, k, "Name", 0, 0, NULL); snprintf(k, 64, "fake_apps.%d.icon", i); add(D_FILE, k, "Icon image", 0, 0, "img");
         snprintf(k, 64, "fake_apps.%d.target", i); add(D_STR, k, "Opens (program path or winshell:settings / winshell:desktop)", 0, 0, NULL);
         add(D_BUTTON, "", "Add to Start list and tiles", A_FAKE_BASE + i * 10, 0, NULL); add(D_BUTTON, "", "Add to taskbar", A_FAKE_BASE + i * 10 + 1, 0, NULL); add(D_BUTTON, "", "Add to desktop", A_FAKE_BASE + i * 10 + 2, 0, NULL);
-        add(D_BUTTON, "", "Add to tray", A_FAKE_BASE + i * 10 + 3, 0, NULL); add(D_BUTTON, "", "Remove this fake app", A_FAKE_BASE + i * 10 + 4, 0, NULL); }
+        add(D_BUTTON, "", "Add to tray", A_FAKE_BASE + i * 10 + 3, 0, NULL); add(D_BUTTON, "", "Remove this fake app", A_FAKE_BASE + i * 10 + 4, 0, NULL);
+        add(D_BUTTON, "", "Move up", A_FAKE_BASE + i * 10 + 5, 0, NULL); add(D_BUTTON, "", "Move down", A_FAKE_BASE + i * 10 + 6, 0, NULL); }
     add(D_HEAD, "", "Built-in WinShell apps", 0, 0, NULL);
     for (int b = 0; b < 3; b++) { wchar_t w[MAX_PATH], nm[128]; w_from_utf8_buf(BUILTIN_APPS[b], w, MAX_PATH); display_name(w, nm, 128); char *n8 = utf8_from_w(nm); add(D_INFO, "", n8, 0, 0, NULL); free(n8);
         add(D_BUTTON, "", "Add to Start list and tiles", A_BUILTIN_BASE + b * 10, 0, NULL); add(D_BUTTON, "", "Add to taskbar", A_BUILTIN_BASE + b * 10 + 1, 0, NULL); add(D_BUTTON, "", "Add to desktop", A_BUILTIN_BASE + b * 10 + 2, 0, NULL); add(D_BUTTON, "", "Add to tray", A_BUILTIN_BASE + b * 10 + 3, 0, NULL); }
@@ -244,6 +242,7 @@ static const Def D_GLASS[] = { B_("glass", "Glass effect (translucent bars and m
   S_("glass_blur_amt", "Blur: frosted wallpaper behind the glass (0 = off)", 0, 100),
   H_("3D liquid glass"), B_("liquid_glass", "Enable 3D liquid glass (gloss, light bending, rim light)"), S_("liquid_strength", "Liquid glass strength", 0, 100), M_("liquid_on", "Apply liquid glass to", "taskbar=Taskbar|start=Start panel|tiles=Start tiles|titlebar=Title bars|quick=Quick panel"),
   B_("round_corners", "Rounded corners"), S_("corner_radius", "Corner roundness (0 = square, 50 = full circle)", 0, 50),
+  C_("round_method", "Corner method", "alpha=Per-pixel transparency (no black corners)|region=Window shape (older)"),
   H_("Where to apply"), M_("glass_on", "Glass effect on", "taskbar=Taskbar|start=Start panel|settings=Settings|preview=Previews"), M_("corner_on", "Rounded corners on", "taskbar=Taskbar|start=Start panel|settings=Settings|titlebar=Title bar") };
 static const Def D_ALPHA[] = { I_("Fade icons and text. 100 = fully visible."), H_("Taskbar"), S_("bar_icon_alpha", "Icons visibility %", 10, 100), S_("bar_text_alpha", "Text visibility %", 10, 100),
   H_("Start panel"), S_("start_icon_alpha", "Icons visibility %", 10, 100), S_("start_text_alpha", "Text visibility %", 10, 100),
@@ -288,7 +287,8 @@ static const Def D_START[] = {
   B_("start_programs_mode", "Programs button: group installed programs in folders"), B_("start_show_recent", "Show recently used"), B_("start_show_most_used", "Show most used"),
   K_("vbar_color", "Power column colour (empty = theme)"),
   H_("Opening and closing position (distance from the taskbar)"), S_("start_gap_up", "Panel opening upward (bar at the bottom)", 0, 400), S_("start_gap_down", "Panel opening downward (bar at the top)", 0, 400),
-  S_("start_gap_right", "Panel opening to the right (bar on the left)", 0, 400), S_("start_gap_left", "Panel opening to the left (bar on the right)", 0, 400), S_("start_slide_dist", "Slide distance when opening / closing (px)", 0, 400) };
+  S_("start_gap_right", "Panel opening to the right (bar on the left)", 0, 400), S_("start_gap_left", "Panel opening to the left (bar on the right)", 0, 400), S_("start_slide_dist", "Slide distance when opening / closing (px)", 0, 400),
+  B_("start_attach", "Attach the Start panel to the screen and taskbar edge, no gap (not used when the taskbar is centred)") };
 static const Def D_SIZES[] = {
   S_("tile_lv20", "Tile size (1-20; the old level 8 is now 16)", 1, 20), S_("tile_w_adj", "Tile width %", 50, 200), S_("tile_h_adj", "Tile height %", 50, 200),
   S_("list_w", "App list width (px)", 160, 520), S_("list_row_h", "App list row height (px)", 24, 72), S_("rail_w", "Power column width (px)", 32, 96),
@@ -308,43 +308,64 @@ static const Def D_SYSTEM[] = { B_("autostart", "Start WinShell with Windows"), 
   X_(A_ABOUT, "About / support the developer"), X_(A_OPEN_LOG, "Open the build and error log"), X_(A_RESET_ALL, "RESET ALL settings to the original defaults"), X_(A_OPEN_CFG, "Open config.json in Notepad"), H_("Default taskbar"), X_(A_DEFTB_SET, "Set WinShell as the default taskbar (C:\\windows\\wfm.exe)"), X_(A_DEFTB_RESTORE, "Restore the original taskbar"), H_("Backup and restore"),
   X_(A_BACKUP_SAVE, "Back up settings, images, icons and shortcuts to a file..."), X_(A_BACKUP_RESTORE, "Restore from a backup file..."), X_(A_RELOAD, "Reload settings from file"), X_(A_RESTART, "Restart WinShell") };
 
+/* one page for the three small taskbar items */
+static void build_taskitems(void) {
+    add(D_HEAD, "", "Start button", 0, 0, NULL); build_startbtn();
+    add(D_HEAD, "", "Search box", 0, 0, NULL); add_defs(D_SEARCH, (int)(sizeof D_SEARCH / sizeof D_SEARCH[0]));
+    add(D_HEAD, "", "Clock", 0, 0, NULL); add_defs(D_CLOCK, (int)(sizeof D_CLOCK / sizeof D_CLOCK[0]));
+}
+/* the Start panel's style is part of the Start panel page */
+static void build_startall(void) {
+    add(D_HEAD, "", "Style", 0, 0, NULL); build_start_theme();
+    add(D_HEAD, "", "Panel options", 0, 0, NULL); add_defs(D_START, (int)(sizeof D_START / sizeof D_START[0]));
+}
+static void build_quick(void) {
+    add(D_INFO, "", "Quick settings are the one-tap tiles of the quick panel (the button on the taskbar). Add a switch for any on/off setting, a shortcut to any Settings page, or a built-in action. Reorder with v / ^ and remove with x.", 0, 0, NULL);
+    add(D_SLIDER, "quick_cols", "Columns (3-8)", 3, 8, NULL); add(D_SLIDER, "quick_rows", "Rows (3-6)", 3, 6, NULL);
+    add(D_BUTTON, "", "Add a switch for any on/off setting...", A_QS_TOGGLE, 0, NULL); add(D_BUTTON, "", "Add a shortcut to a Settings page...", A_QS_PAGE, 0, NULL);
+    add(D_BUTTON, "", "Add a built-in action...", A_QS_BUILTIN, 0, NULL); add(D_BUTTON, "", "Back to the default tiles", A_QS_RESET, 0, NULL);
+    add(D_HEAD, "", "Your tiles", 0, 0, NULL); JNode *arr = cfg_node("quick_items"); int i = 0; for (JNode *c = arr ? arr->child : NULL; c; c = c->next, i++) add(D_ORDER, "quick_items", c->s ? c->s : "", i, 0, NULL);
+}
+
 #define DEFS(a) a, (int)(sizeof a / sizeof a[0]), NULL
 static const Page PAGES[] = {
-  { "Appearance", "OS theme", NULL, 0, build_os },
-  { "Appearance", "Personalization", NULL, 0, build_personal },
-  { "Appearance", "Glass and corners", DEFS(D_GLASS) },
-  { "Appearance", "Icon shapes", DEFS(D_SHAPES) },
-  { "Appearance", "Transparency", DEFS(D_ALPHA) },
-  { "Appearance", "Animations", DEFS(D_ANIM) },
+  { "Look", "Personalization", NULL, 0, build_personal },
+  { "Look", "Glass and corners", DEFS(D_GLASS) },
+  { "Look", "Icon shapes", DEFS(D_SHAPES) },
+  { "Look", "Transparency", DEFS(D_ALPHA) },
+  { "Look", "Text colour and boldness", DEFS(D_TEXT) },
+  { "Look", "Animations", DEFS(D_ANIM) },
   { "Taskbar", "Taskbar", DEFS(D_TASKBAR) },
-  { "Taskbar", "Start button", NULL, 0, build_startbtn },
-  { "Taskbar", "Search box", DEFS(D_SEARCH) },
-  { "Taskbar", "Clock and buttons", DEFS(D_CLOCK) },
-  { "Taskbar", "Layout editor", NULL, 0, build_layout_editor },
-  { "Taskbar", "Reveal bar", DEFS(D_STRIP) },
-  { "Taskbar", "Reveal bar exceptions", NULL, 0, build_strip_ex },
+  { "Taskbar", "Start button, search and clock", NULL, 0, build_taskitems },
   { "Taskbar", "Taskbar apps", NULL, 0, build_pinned },
   { "Taskbar", "Tray apps", NULL, 0, build_tray },
   { "Taskbar", "Buttons and text", NULL, 0, build_barbtns },
-  { "Apps", "Fake and built-in apps", NULL, 0, build_fake },
-  { "Start panel", "Start panel style", NULL, 0, build_start_theme },
-  { "Start panel", "Start panel", DEFS(D_START) },
+  { "Taskbar", "Reveal bar", DEFS(D_STRIP) },
+  { "Taskbar", "Reveal bar exceptions", NULL, 0, build_strip_ex },
+  { "Taskbar", "Layout editor", NULL, 0, build_layout_editor },
+  { "Start panel", "Start panel", NULL, 0, build_startall },
   { "Start panel", "Start panel sizes", DEFS(D_SIZES) },
-  { "Start panel", "Right pane links", NULL, 0, build_pane },
   { "Start panel", "Start elements", NULL, 0, build_start_elems },
   { "Start panel", "Tiles and apps", NULL, 0, build_pins },
   { "Start panel", "Tile colours", DEFS(D_TILES) },
+  { "Start panel", "Right pane links", NULL, 0, build_pane },
   { "Start panel", "Categories and dividers", NULL, 0, build_cats },
   { "Start panel", "Profile picture and name", DEFS(D_PROFILE) },
-  { "Desktop and games", "Full desktop", NULL, 0, build_desktop },
-  { "Window title bar", "Title bar", NULL, 0, build_skin },
-  { "Window title bar", "Title bar exceptions", NULL, 0, build_skin_ex },
+  { "Quick settings and apps", "Quick settings", NULL, 0, build_quick },
+  { "Quick settings and apps", "Fake and built-in apps", NULL, 0, build_fake },
+  { "Desktop", "Full desktop", NULL, 0, build_desktop },
+  { "Title bar", "Title bar", NULL, 0, build_skin },
+  { "Title bar", "Title bar exceptions", NULL, 0, build_skin_ex },
   { "Wine controls", "Wine controls", NULL, 0, build_sys },
-  { "Appearance", "Text colour and boldness", DEFS(D_TEXT) },
   { "System", "Auto-start programs", NULL, 0, build_autostart },
   { "System", "Startup and user", DEFS(D_SYSTEM) },
 };
 #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+/* the label of an on/off setting (used by the quick settings) */
+const char *settings_key_label(const char *key) {
+    for (int i = 0; i < NPAGES; i++) for (int j = 0; PAGES[i].defs && j < PAGES[i].n; j++) { const Def *d = &PAGES[i].defs[j]; if (d->type == D_BOOL && d->key && !strcmp(d->key, key)) return d->label; }
+    return NULL;
+}
 
 static int seg_count(const Item *it);
 static int chips_of(const Item *it, int width, RECT *out, int *rows);
@@ -406,7 +427,7 @@ static int parts_of(const Item *it, RECT *p) {
     case D_FILE: p[1] = RC(r - px(28), cy, r, cy + ch); p[0] = RC(p[1].left - px(8) - px(230), cy, p[1].left - px(8), cy + ch); return 2;
     case D_SLIDER: case D_FSLIDER: p[0] = RC(l, top + h - px(24), r, top + h - px(8)); return 1;
     case D_BUTTON: case D_LISTADD: { int w = r - l; if (w > px(540)) w = px(540); p[0] = RC(l, top + px(5), l + w, top + h - px(5)); return 1; }
-    case D_LISTROW: p[0] = RC(r - px(30), top + 2, r, top + h - 2); return 1;
+    case D_LISTROW: p[0] = RC(r - px(30), top + 2, r, top + h - 2); p[1] = RC(p[0].left - px(34), top + 2, p[0].left - px(4), top + h - 2); p[2] = RC(p[1].left - px(34), top + 2, p[1].left - px(4), top + h - 2); return 3;
     case D_ELEM: p[0] = RC(r - px(46), top + (h - px(22)) / 2, r, top + (h - px(22)) / 2 + px(22));
         p[1] = RC(p[0].left - px(12) - px(34), cy, p[0].left - px(12), cy + ch); p[2] = RC(p[1].left - px(8) - px(34), cy, p[1].left - px(8), cy + ch); return 3;
     case D_PLINK: p[0] = RC(r - px(46), top + (h - px(22)) / 2, r, top + (h - px(22)) / 2 + px(22));
@@ -508,7 +529,8 @@ static void draw_chips(HDC dc, const Item *it, int ox, int oy, const Pal *p, int
         if (pill_on()) { g_pill(dc, r, l, 1, on); continue; }
         g_fill(dc, r, on ? p->accent : p->ctl); g_frame(dc, r, on ? p->accent : p->border, 1); g_text(dc, l, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, on ? RGB(255, 255, 255) : p->text); }
 }
-static void order_label(const Item *it, wchar_t *out, int n) {                    /* readable text for an entry of a custom list */
+static void order_label(const Item *it, wchar_t *out, int n) {
+    if (!strcmp(it->key, "quick_items")) { quick_item_label(it->label, out, n); return; }                    /* readable text for an entry of a custom list */
     if (!strncmp(it->label, "cat:", 4)) { w_from_utf8_buf(it->label + 4, out, n); return; }
     if (!strcmp(it->key, "pane_items")) { for (int i = 0; i < pane_link_count(); i++) if (!strcmp(it->label, pane_link_id(i))) { w_from_utf8_buf(pane_link_label(i), out, n); return; }
         JNode *pl = cfg_node("pane_links"); for (JNode *o = pl ? pl->child : NULL; o; o = o->next) { JNode *id = json_get(o, "id"), *lb = json_get(o, "label"), *pa = json_get(o, "path"); if (id && id->s && !strcmp(id->s, it->label)) {
@@ -556,8 +578,9 @@ static void draw_item(HDC dc, int idx, const Pal *p, int L, int Rr) {
         wchar_t w[MAX_PATH]; w_from_utf8_buf(v, w, MAX_PATH); const wchar_t *b = wcsrchr(w, L'\\'); draw_box(dc, pr[0], p, HOT(0), v[0] ? (b ? b + 1 : w) : L"Choose a file...", 0);
         if (v[0]) glyph_draw(G_CLOSE, dc, pr[1], HOT(1) ? p->accent : p->dim); break; }
     case D_BUTTON: case D_LISTADD: draw_button(dc, pr[0], lab, p, HOT(0), it->type == D_BUTTON && (it->a == A_OS_APPLY)); break;
-    case D_LISTROW: { w_from_utf8_buf(it->label, tmp, 260); const wchar_t *b = wcsrchr(tmp, L'\\'); g_text(dc, b ? b + 1 : tmp, RC(L + px(8), top, Rr - px(40), top + it->h), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, p->text);
-        g_fill(dc, RC(L, top + it->h - 1, Rr, top + it->h), p->border); glyph_draw(G_CLOSE, dc, pr[0], HOT(0) ? p->accent : p->dim); break; }
+    case D_LISTROW: { w_from_utf8_buf(it->label, tmp, 260); const wchar_t *b = wcsrchr(tmp, L'\\'); g_text(dc, b ? b + 1 : tmp, RC(L + px(8), top, Rr - px(110), top + it->h), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, p->text);
+        g_fill(dc, RC(L, top + it->h - 1, Rr, top + it->h), p->border); glyph_draw(G_CLOSE, dc, pr[0], HOT(0) ? p->accent : p->dim);
+        g_fill(dc, pr[1], HOT(1) ? p->ctl_hot : p->ctl); g_text(dc, L"v", pr[1], DT_CENTER | DT_VCENTER | DT_SINGLELINE, p->text); g_fill(dc, pr[2], HOT(2) ? p->ctl_hot : p->ctl); g_text(dc, L"^", pr[2], DT_CENTER | DT_VCENTER | DT_SINGLELINE, p->text); break; }
     case D_ELEM: case D_PLINK: {
         int e = it->a; int on; const char *icon = ""; const char *col = "";
         if (it->type == D_ELEM) { on = el_show(e); icon = el_icon(e); col = el_has_color(e) ? "x" : ""; }
@@ -578,7 +601,7 @@ static void draw_item(HDC dc, int idx, const Pal *p, int L, int Rr) {
 
 static int page_glyph(const char *n) {
     static const struct { const char *k; int g; } M[] = { { "OS theme", G_PANEL }, { "Personal", G_USER }, { "Glass", G_SHADE }, { "shapes", G_PIC }, { "Transparency", G_SHADE }, { "Animation", G_SWITCH }, { "Taskbar", G_COLLAPSE }, { "Start button", G_NINEBOX },
-        { "Search", G_SEARCH }, { "Clock", G_PREVIEW }, { "Layout", G_PANEL }, { "Reveal", G_CHEVRON_D }, { "Tray", G_BELL }, { "Buttons", G_PLUS }, { "Start", G_NINEBOX }, { "Right pane", G_FOLDER }, { "Categories", G_PROGRAMS },
+        { "Search", G_SEARCH }, { "Clock", G_PREVIEW }, { "Layout", G_PANEL }, { "Reveal", G_CHEVRON_D }, { "Quick", G_SWITCH }, { "Tray", G_BELL }, { "Buttons", G_PLUS }, { "Start", G_NINEBOX }, { "Right pane", G_FOLDER }, { "Categories", G_PROGRAMS },
         { "Profile", G_USER }, { "Tile", G_PIC }, { "Tiles", G_NINEBOX }, { "Full desktop", G_DESK }, { "Game", G_PLAY_ }, { "Title", G_RESTORE }, { "Wine", G_SYSTEM }, { "Window Manager", G_PREVIEW }, { "Fake", G_PLUS }, { "Startup", G_GEAR } };
     for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (strstr(n, M[i].k)) return M[i].g; return G_GEAR;
 }
@@ -728,6 +751,25 @@ static void do_action(int a) {
     case A_LOOK_APPLY: look_apply(g_hwnd); changed(); break;
     case A_RESET_ALL: if (app_confirm(g_hwnd, L"Reset all settings", L"Put every setting back to its original default? Theme files saved on disk are kept. This cannot be undone.")) { cfg_reset(); changed(); } break;
     case A_FIX_LAYOUT: layout_fix(); changed(); break;
+    case A_CTRL_APPLY: sys_apply_now(); break;
+    case A_CTRL_SAVE: ctrl_save(g_hwnd); break;
+    case A_CTRL_LOAD: ctrl_load(g_hwnd); changed(); break;
+    case A_QS_TOGGLE: {                                           /* a switch for ANY on/off setting of the Settings pages */
+        static wchar_t wl[400][96]; static const wchar_t *lab[400]; static int ids[400], fl[400]; static const char *keys[400]; int n = 0;
+        for (int i = 0; i < NPAGES; i++) for (int j = 0; PAGES[i].defs && j < PAGES[i].n; j++) { const Def *d = &PAGES[i].defs[j]; if (d->type != D_BOOL || !d->key || !d->key[0] || n >= 400) continue; w_from_utf8_buf(d->label, wl[n], 96); lab[n] = wl[n]; keys[n] = d->key; ids[n] = n + 1; fl[n] = 0; n++; }
+        POINT pt; GetCursorPos(&pt); int cmd = app_popup(g_hwnd, lab, ids, fl, n, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y);
+        if (cmd >= 1 && cmd <= n) { char id[100]; snprintf(id, 100, "t:%s", keys[cmd - 1]); JNode *a = cfg_node("quick_items"); if (a && !cfg_list_has("quick_items", id)) json_push(a, json_str(id)); changed(); } break; }
+    case A_QS_PAGE: {                                             /* a shortcut to any Settings page */
+        static wchar_t wl[80][96]; static const wchar_t *lab[80]; static int ids[80], fl[80]; int n = 0;
+        for (int i = 0; i < NPAGES && n < 80; i++) { w_from_utf8_buf(PAGES[i].name, wl[n], 96); lab[n] = wl[n]; ids[n] = i + 1; fl[n] = 0; n++; }
+        POINT pt; GetCursorPos(&pt); int cmd = app_popup(g_hwnd, lab, ids, fl, n, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y);
+        if (cmd >= 1 && cmd <= NPAGES) { char id[120]; snprintf(id, 120, "p:%s", PAGES[cmd - 1].name); JNode *a = cfg_node("quick_items"); if (a && !cfg_list_has("quick_items", id)) json_push(a, json_str(id)); changed(); } break; }
+    case A_QS_BUILTIN: {
+        int nb = quick_builtin_count(); static const wchar_t *lab[32]; static int ids[32], fl[32]; for (int i = 0; i < nb && i < 32; i++) { lab[i] = quick_builtin_label(i); ids[i] = i + 1; fl[i] = 0; }
+        POINT pt; GetCursorPos(&pt); int cmd = app_popup(g_hwnd, lab, ids, fl, nb, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y);
+        if (cmd >= 1 && cmd <= nb) { char id[60]; snprintf(id, 60, "a:%s", quick_builtin_id(cmd - 1)); JNode *a = cfg_node("quick_items"); if (a && !cfg_list_has("quick_items", id)) json_push(a, json_str(id)); changed(); } break; }
+    case A_QS_RESET: { JNode *a = cfg_node("quick_items"); static const char *def[] = { "a:set", "a:edit", "a:desk", "a:show", "a:win", "a:task", "a:run", "t:glass", "t:ui_pills", "t:bar_autohide", "a:backup", "a:fix" };
+        if (a && a->t == J_ARR) { json_free(a->child); a->child = NULL; for (int i = 0; i < 12; i++) json_push(a, json_str(def[i])); } changed(); break; }
     case A_ICON_SHUFFLE: { srand(GetTickCount()); static const char *sh[] = { "none", "circle", "square", "rounded" }; cfg_set_str("icon_shape", sh[rand() % 4]); cfg_set_int("letter_seed", 1 + rand() % 9999); cfg_set_str("icon_fill_color", ""); changed(); break; }
     case A_SKIN_REROLL: srand(GetTickCount()); cfg_set_int("skin_color_seed", 1 + rand() % 9999); changed(); break;
     case A_ABOUT: about_open(); break;
@@ -746,7 +788,7 @@ static void do_action(int a) {
     default:
         if (a >= A_BUILTIN_BASE) { int b = (a - A_BUILTIN_BASE) / 10, kind = (a - A_BUILTIN_BASE) % 10; if (b < 3) add_path_to(BUILTIN_APPS[b], kind); }
         else if (a >= A_FAKE_BASE) { int i = (a - A_FAKE_BASE) / 10, kind = (a - A_FAKE_BASE) % 10; JNode *fa = cfg_node("fake_apps"), *f = fa ? fa->child : NULL; for (int k = 0; f && k < i; k++) f = f->next;
-            if (f) { JNode *id = json_get(f, "id"); if (kind == 4) { array_remove("fake_apps", i); changed(); } else if (id && id->s) { char p[80]; snprintf(p, 80, "fake:%s", id->s); add_path_to(p, kind); } } }
+            if (f) { JNode *id = json_get(f, "id"); if (kind == 4) { array_remove("fake_apps", i); changed(); } else if (kind == 5 || kind == 6) { array_swap("fake_apps", i, kind == 5 ? i - 1 : i + 1); changed(); } else if (id && id->s) { char p[80]; snprintf(p, 80, "fake:%s", id->s); add_path_to(p, kind); } } }
         break;
     case A_OPEN_CFG: notepad_config(); break;
     case A_RELOAD: app_reload(); settings_refresh(); break;
@@ -772,7 +814,11 @@ static int hit_item(int x, int y, int *part) {
 }
 
 static void array_set(const char *key, int index, const char *val) { JNode *a = cfg_node(key); if (!a || a->t != J_ARR) return; JNode *c = a->child; for (int i = 0; c && i < index; i++) c = c->next; if (c) { free(c->s); c->s = _strdup(val); } }
-static void array_swap(const char *key, int i, int j) { JNode *a = cfg_node(key); if (!a || a->t != J_ARR || i < 0 || j < 0) return; JNode *x = a->child, *y = a->child; for (int k = 0; x && k < i; k++) x = x->next; for (int k = 0; y && k < j; k++) y = y->next; if (x && y) { char *t = x->s; x->s = y->s; y->s = t; } }
+static void array_swap(const char *key, int i, int j) {                 /* swaps the whole entries: texts and objects alike */
+    JNode *a = cfg_node(key); if (!a || a->t != J_ARR || i < 0 || j < 0 || i == j) return; JNode *x = a->child, *y = a->child;
+    for (int k = 0; x && k < i; k++) x = x->next; for (int k = 0; y && k < j; k++) y = y->next;
+    if (x && y) { JNode t = *x; x->t = y->t; x->s = y->s; x->n = y->n; x->b = y->b; x->child = y->child; y->t = t.t; y->s = t.s; y->n = t.n; y->b = t.b; y->child = t.child; }
+}
 static void slider_set(int idx, int x) {
     Item *it = &g_items[idx]; RECT pr[5]; parts_of(it, pr);
     if (it->type == D_ORDER) { RECT tr = RC(pr[3].left + px(130), 0, pr[3].right, 0); double f = (double)(x - tr.left) / (double)(tr.right - tr.left); if (f < 0) f = 0; if (f > 1) f = 1; char s[32]; snprintf(s, 32, "div:%d", 1 + (int)(f * 39 + 0.5)); array_set(it->key, it->a, s); lstrcpynA(it->label, s, 170); return; }
@@ -813,7 +859,7 @@ static void activate(int idx, int part, int x, int right) {
     case D_STR: begin_edit(idx); break;
     case D_FILE: if (part == 1 || right) { set_str(it->key, ""); changed(); } else if (pick_file(it->opts, buf, 320)) { set_str(it->key, buf); changed(); } break;
     case D_BUTTON: lstrcpynA(g_btn_key, it->opts, 64); do_action(it->a); break;
-    case D_LISTROW: array_remove(it->key, it->a); changed(); break;
+    case D_LISTROW: if (part == 1) array_swap(it->key, it->a, it->a + 1); else if (part == 2) array_swap(it->key, it->a, it->a - 1); else array_remove(it->key, it->a); changed(); break;
     case D_LISTADD: if (pick_file("exe", buf, 320)) { JNode *a = cfg_node(it->key); if (a && a->t == J_ARR && !cfg_list_has(it->key, buf)) json_push(a, json_str(buf)); changed(); } break;
     case D_ELEM:
         if (part == 0) { el_set_show(it->a, !el_show(it->a)); changed(); }

@@ -15,7 +15,7 @@
 #define MAX_EXP 64
 
 enum { LY_TILES, LY_TWOCOL, LY_GRID, LY_CLASSIC };
-enum { HK_NONE, HK_RAIL, HK_APP, HK_RUN, HK_GROUP, HK_TILE, HK_LINK, HK_USER, HK_ADD, HK_SW, HK_ALL, HK_SEARCH, HK_LISTW, HK_PANEW, HK_MODE, HK_SHUF };
+enum { HK_NONE, HK_RAIL, HK_APP, HK_RUN, HK_GROUP, HK_TILE, HK_LINK, HK_USER, HK_ADD, HK_SW, HK_ALL, HK_SEARCH, HK_LISTW, HK_PANEW, HK_MODE, HK_SHUF, HK_SHUFL };
 
 typedef struct { wchar_t name[128]; wchar_t path[MAX_PATH]; char group[96]; } App;
 typedef struct { int kind, level; wchar_t path[MAX_PATH]; wchar_t name[128]; char group[96]; } Row;   /* kind 0 head 1 app 2 run 3 group */
@@ -81,7 +81,7 @@ static int cell_h(void) { return px(tile_lv() * 10) * cfg_int("tile_h_adj") / 10
 /* ---------------------------------------------------------------- geometry */
 typedef struct {
     int mode, W, H, list_top, vrail;
-    RECT rail, list, pane, user, add, search, sw, all, ri[6], title, modeb, shufb, tx[2];
+    RECT rail, list, pane, user, add, search, sw, all, ri[6], title, modeb, shufb, shufl, tx[2];
     int has_list, has_pane, has_search;
 } Geo;
 
@@ -170,13 +170,13 @@ static void geometry(Geo *g) {
     if (!el_show(E_SM_USER)) g->user = R(0, 0, 0, 0); if (!el_show(E_SM_ADD)) g->add = R(0, 0, 0, 0);
     if (!el_show(E_SM_SEARCH) || cfg_bool("start_search_in_bar")) g->has_search = 0;
     if (!el_show(E_SM_SWITCH)) g->sw = R(0, 0, 0, 0);
-    if (g->sw.right > g->sw.left && g->has_pane) g->shufb = R(g->sw.left - px(36), g->sw.top, g->sw.left - px(4), g->sw.bottom);
+    if (g->sw.right > g->sw.left && g->has_pane) { g->shufb = R(g->sw.left - px(36), g->sw.top, g->sw.left - px(4), g->sw.bottom); g->shufl = R(g->sw.left - px(72), g->sw.top, g->sw.left - px(40), g->sw.bottom); }
     if (g->user.right > g->user.left) offs(E_SM_USER, &g->user); if (g->add.right > g->add.left) offs(E_SM_ADD, &g->add);
     if (g->has_search || g->search.right > g->search.left) offs(E_SM_SEARCH, &g->search);
     if (g->sw.right > g->sw.left) offs(E_SM_SWITCH, &g->sw);
     for (int i = 0; i < 6; i++) if (g->ri[i].right > g->ri[i].left) offs(RAIL_EL[i], &g->ri[i]);
     for (int n = 0; n < 2; n++) if (el_show(E_SM_TX1 + n)) { const char *id = n ? "stx2" : "stx1"; int w = g_text_w(id); if (w > 0) g->tx[n] = el_apply(E_SM_TX1 + n, R(px(12), g->H - px(36) - n * px(34), px(12) + w, g->H - px(8) - n * px(34))); }
-    if (el_show(E_SM_MODE)) { RECT b; if (g->sw.right > g->sw.left && g->has_pane) b = R(g->sw.left - px(72), g->sw.top, g->sw.left - px(40), g->sw.bottom); else if (g->mode == LY_GRID) b = R(g->all.left - px(36), g->all.top, g->all.left - px(4), g->all.bottom); else b = R(g->W - px(40), px(6), g->W - px(8), px(38)); g->modeb = el_apply(E_SM_MODE, b); }
+    if (el_show(E_SM_MODE)) { RECT b; if (g->sw.right > g->sw.left && g->has_pane) b = R(g->sw.left - px(108), g->sw.top, g->sw.left - px(76), g->sw.bottom); else if (g->mode == LY_GRID) b = R(g->all.left - px(36), g->all.top, g->all.left - px(4), g->all.bottom); else b = R(g->W - px(40), px(6), g->W - px(8), px(38)); g->modeb = el_apply(E_SM_MODE, b); }
 }
 static void position(int *x, int *y, int *W, int *H) {
     Geo g; geometry(&g); *W = g.W; *H = g.H; int sw, sh; screen_size(&sw, &sh); RECT wk = work_rect(), sb = bar_start_screen_rect(); int gp = gap();
@@ -189,6 +189,11 @@ static void position(int *x, int *y, int *W, int *H) {
         int cx = (sb.left + sb.right) / 2; if (cx < sw / 3) *x = sb.left < gp ? gp : sb.left; else if (cx > sw * 2 / 3) *x = sb.right - g.W; else *x = sb.left;
         if (*x > sw - g.W - gp) *x = sw - g.W - gp; if (*x < gp) *x = gp;
         *y = !strcmp(cfg_str("position"), "bottom") ? wk.bottom - g.H - px(cfg_int("start_gap_up")) : wk.top + px(cfg_int("start_gap_down"));
+    }
+    if (cfg_bool("start_attach") && strcmp(cfg_str("alignment"), "center") != 0) {          /* flush with the screen edge and the taskbar edge */
+        RECT bb = bar_rect(); int endal = !strcmp(cfg_str("alignment"), "right");
+        if (bar_vertical()) { *x = !strcmp(cfg_str("position"), "left") ? bb.right : bb.left - g.W; *y = endal ? bb.bottom - g.H : bb.top; }
+        else { *x = endal ? bb.right - g.W : bb.left; *y = !strcmp(cfg_str("position"), "bottom") ? bb.top - g.H : bb.bottom; }
     }
     *x += px(cfg_int("start_off_x")); *y += px(cfg_int("start_off_y"));
     if (*x > sw - g.W) *x = sw - g.W; if (*x < 0) *x = 0; if (*y > sh - g.H) *y = sh - g.H; if (*y < 0) *y = 0;
@@ -547,7 +552,8 @@ static void draw(HDC dc, int W, int H) {
         if (both) { draw_tiles(dc, &g, &th, glass); draw_links(dc, &g, &th, glass); } else if (links) draw_links(dc, &g, &th, glass); else draw_tiles(dc, &g, &th, glass);
         if (g_tdrag_on) draw_tile_ghost(dc, &th);
     } else if (g.mode == LY_GRID && show_rows(&g)) { HGDIOBJ o = SelectObject(dc, g_font_big); g_text(dc, g_query[0] ? L"Search results" : L"All apps", g.title, DT_VCENTER | DT_SINGLELINE, th.text); SelectObject(dc, o); }
-    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); glyph_draw(G_SHUFFLE, dc, sq(g.shufb, 62), IA(&th, th.text)); }
+    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); glyph_draw(G_DICE, dc, sq(g.shufb, 62), IA(&th, th.text)); }
+    if (g.shufl.right > g.shufl.left) { if (g_hover_kind == HK_SHUFL) hl(dc, g.shufl, glass, &th); glyph_draw(G_DICE3, dc, sq(g.shufl, 62), IA(&th, th.text)); }
     if (g.sw.right > g.sw.left && g.has_pane) { if (g_hover_kind == HK_SW) hl(dc, g.sw, glass, &th); el_draw(dc, E_SM_SWITCH, sq(g.sw, 62), th.text, G_SWITCH); }
     for (int k = 0; k < 2; k++) if (g.tx[k].right > g.tx[k].left) { const char *id = k ? "stx2" : "stx1"; HGDIOBJ o2 = SelectObject(dc, g_text_font(id)); g_text(dc, g_text_str(id), g.tx[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(&th, g_text_color(id, th.text))); SelectObject(dc, o2); }
     if (g.modeb.right > g.modeb.left) { int on = cfg_bool("full_desktop"); if (g_hover_kind == HK_MODE || on) hl(dc, g.modeb, glass, &th); el_draw(dc, E_SM_MODE, sq(g.modeb, 62), IA(&th, on ? th.accent : th.text), G_DESK); }
@@ -561,15 +567,24 @@ static void draw(HDC dc, int W, int H) {
     SelectObject(dc, of);
 }
 
+static int start_round(void) { return cfg_bool("start_rounded") && corner_on("start") && cfg_int("corner_radius") > 0 && !is_full(); }
+static int start_round_alpha(void) { return start_round() && g_round_alpha_on(); }
+static int start_opacity255(void) { int p = glass_on("start") ? cfg_int("glass_opacity") : 100; if (p < 30) p = 30; if (p > 100) p = 100; return 255 * p / 100; }
 static void paint(void) {
     PAINTSTRUCT ps; HDC hdc = BeginPaint(g_hwnd, &ps); RECT rc; GetClientRect(g_hwnd, &rc); int W = rc.right, H = rc.bottom;
+    if (W > 0 && H > 0 && start_round_alpha()) {                                /* rounded: per-pixel alpha, transparent corners */
+        void *bits = NULL; HDC m2 = CreateCompatibleDC(hdc); HBITMAP b2 = g_dib(hdc, W, H, &bits);
+        if (b2 && bits) { HGDIOBJ o2 = SelectObject(m2, b2); draw(m2, W, H); g_present_alpha(g_hwnd, m2, bits, W, H, corner_px(W, H), start_opacity255()); SelectObject(m2, o2); }
+        if (b2) DeleteObject(b2); DeleteDC(m2); EndPaint(g_hwnd, &ps); return;
+    }
     HDC mem = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, W, H); HGDIOBJ old = SelectObject(mem, bmp);
     draw(mem, W, H); BitBlt(hdc, 0, 0, W, H, mem, 0, 0, SRCCOPY); SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); EndPaint(g_hwnd, &ps);
 }
 /* whole-panel transparency: glass opacity x "Start panel visibility" */
-static int start_a255(void) { int a = glass_on("start") ? cfg_int("glass_opacity") : 100; if (a >= 100) return -1; if (a < 1) a = 1; return 255 * a / 100; }
+static int start_a255(void) { if (start_round_alpha()) return -1; int a = glass_on("start") ? cfg_int("glass_opacity") : 100; if (a >= 100) return -1; if (a < 1) a = 1; return 255 * a / 100; }
 static void start_layer(void) {
     int a = start_a255(); LONG_PTR ex = GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE);
+    if (start_round_alpha()) { SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED); return; }
     if (a < 0) { if (ex & WS_EX_LAYERED) SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)WS_EX_LAYERED); } else apply_alpha(g_hwnd, a);
 }
 static void invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
@@ -582,6 +597,7 @@ static int hit(int x, int y, int *aux, wchar_t *path) {
     if (g.add.right > g.add.left && in_rect(&g.add, x, y)) return HK_ADD;
     if (g.sw.right > g.sw.left && g.has_pane && in_rect(&g.sw, x, y)) return HK_SW;
     if (g.shufb.right > g.shufb.left && in_rect(&g.shufb, x, y)) return HK_SHUF;
+    if (g.shufl.right > g.shufl.left && in_rect(&g.shufl, x, y)) return HK_SHUFL;
     if (g.modeb.right > g.modeb.left && in_rect(&g.modeb, x, y)) return HK_MODE;
     if (g.mode == LY_GRID && in_rect(&g.all, x, y)) return HK_ALL;
     if (g.has_search && in_rect(&g.search, x, y)) return HK_SEARCH;
@@ -776,7 +792,8 @@ static LRESULT CALLBACK start_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case HK_USER: start_close(); settings_open_page("Startup and user"); break;
         case HK_SW: { const char *pm = cfg_str("start_pane"); cfg_set_str("start_pane", !strcmp(pm, "tiles") ? "links" : (!strcmp(pm, "links") ? "tl" : (!strcmp(pm, "tl") ? "lt" : "tiles"))); } g_tile_scroll = 0; app_save(); invalidate(); break;
         case HK_ALL: g_grid_all = !g_grid_all; build_rows(); invalidate(); break;
-        case HK_SHUF: shuffle_tiles(); shuffle_list(); app_save(); invalidate(); break;                     /* random sizes + colours for the app list and the tiles */
+        case HK_SHUF: shuffle_tiles(); app_save(); invalidate(); break;                                      /* dice 1: random sizes + colours of the tiles */
+        case HK_SHUFL: shuffle_list(); app_save(); invalidate(); break;                                     /* dice 2: random sizes + colours of the app list */
         case HK_MODE: start_close(); app_toggle_desktop(); break;
         }
         return 0; }
@@ -798,7 +815,7 @@ static void ensure_window(void) {
 static void reshape(int move) {
     int x, y, W, H; position(&x, &y, &W, &H);
     if (move) SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, W, H, 0); else SetWindowPos(g_hwnd, NULL, 0, 0, W, H, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (cfg_bool("start_rounded") && corner_on("start") && !is_full()) { int r = corner_px(W, H); SetWindowRgn(g_hwnd, CreateRoundRectRgn(0, 0, W + 1, H + 1, r, r), TRUE); } else SetWindowRgn(g_hwnd, NULL, TRUE);
+    if (start_round() && !start_round_alpha()) { int r = corner_px(W, H); SetWindowRgn(g_hwnd, CreateRoundRectRgn(0, 0, W + 1, H + 1, r, r), TRUE); } else SetWindowRgn(g_hwnd, NULL, TRUE);
     place_edit();
 }
 void start_apply(void) {

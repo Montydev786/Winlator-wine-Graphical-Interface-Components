@@ -138,10 +138,11 @@ static void write_registry(int n, const int *ids, const COLORREF *vals) {
     RegCloseKey(k);
 }
 
+static unsigned g_sys_last;
 void sys_apply(void) {
-    static unsigned last; unsigned h = 17; { char *j = json_dump(cfg_node("ctrl_colors")); for (char *p = j; p && *p; p++) h = h * 31 + (unsigned char)*p; free(j); }
+    unsigned h = 17; { char *j = json_dump(cfg_node("ctrl_colors")); for (char *p = j; p && *p; p++) h = h * 31 + (unsigned char)*p; free(j); }
     const char *pn = cfg_str("ctrl_preset"); for (; *pn; pn++) h = h * 31 + (unsigned char)*pn; h = h * 2 + (cfg_bool("ctrl_enabled") ? 1 : 0);
-    if (h == last) return; last = h;                 /* SetSysColors broadcasts to every window: only when something changed */
+    if (h == g_sys_last) return; g_sys_last = h;                 /* SetSysColors broadcasts to every window: only when something changed */
     if (!cfg_bool("ctrl_enabled")) { sys_restore(); return; }
     int ids[32], n = 0; COLORREF vals[32];
     for (int i = 0; i < NSLOT; i++) {
@@ -161,3 +162,5 @@ void sys_shuffle(void) {
     for (size_t k = 0; k < sizeof set / sizeof set[0]; k++) for (int i = 0; i < sys_slot_count(); i++) if (!strcmp(sys_slot_key(i), set[k].k)) { char hx[8]; snprintf(hx, 8, "#%02X%02X%02X", GetRValue(set[k].c), GetGValue(set[k].c), GetBValue(set[k].c)); sys_slot_set(i, hx); }
     cfg_set_bool("ctrl_enabled", 1);
 }
+
+void sys_apply_now(void) { g_sys_last = 0; sys_apply(); }          /* the Apply button: re-apply even if nothing changed */

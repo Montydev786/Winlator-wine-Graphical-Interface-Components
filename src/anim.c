@@ -122,6 +122,15 @@ static HBITMAP capture_win(HWND h, int *bw, int *bh) {
 void thumb_note(HWND h) {                     /* remember what the window looked like, for minimised previews */
     RECT r; if (!GetWindowRect(h, &r) || (long)(r.right - r.left) * (r.bottom - r.top) > 2600000L) return; int w, hh; HBITMAP b = capture_win(h, &w, &hh); if (b) gc_put(h, b, w, hh);
 }
+static HWND g_pre_h;                                   /* a window that was hidden (alpha 0) ahead of its animation */
+static void pre_hide(HWND h) {
+    LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE); if (ex & WS_EX_LAYERED) { g_pre_h = NULL; return; }
+    SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA); g_pre_h = h;
+}
+static void pre_unhide(HWND h) {
+    if (g_pre_h != h || !IsWindow(h)) return; LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+    SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA); SetWindowLongPtrW(h, GWL_EXSTYLE, ex & ~(LONG_PTR)WS_EX_LAYERED); InvalidateRect(h, NULL, TRUE); g_pre_h = NULL;
+}
 static void ghost_end(void) {
     if (!g_g.active) return; g_g.active = 0;
     if (g_g.w) { KillTimer(g_g.w, 1); DestroyWindow(g_g.w); }
@@ -154,8 +163,11 @@ static void ghost_start(HWND target, HBITMAP bmp, int bw, int bh, RECT from, REC
     if (!g_greg) { WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = ghost_proc; wc.hInstance = GetModuleHandleW(NULL); wc.lpszClassName = L"WinShellGhost"; RegisterClassW(&wc); g_greg = 1; }
     g_g.target = target; g_g.bmp = bmp; g_g.bw = bw; g_g.bh = bh; g_g.from = from; g_g.to = to; g_g.ms = scaled_ms(ms) < 40 ? 40 : scaled_ms(ms); g_g.a_from = af; g_g.a_to = at; g_g.bounce = bounce; g_g.t0 = GetTickCount(); g_g.active = 1; g_g.own = own;
     g_g.w = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, L"WinShellGhost", L"", WS_POPUP, from.left, from.top, from.right - from.left, from.bottom - from.top, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    if (!g_g.w) { log_write("WARN: could not create the animation snapshot window"); if (own) DeleteObject(bmp); memset(&g_g, 0, sizeof g_g); return; }
-    if (hide && target && IsWindow(target)) { LONG_PTR ex = GetWindowLongPtrW(target, GWL_EXSTYLE); if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(target, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(target, 0, 0, LWA_ALPHA); g_g.added = 1; g_g.hid = 1; } }
+    if (!g_g.w) { log_write("WARN: could not create the animation snapshot window"); pre_unhide(target); if (own) DeleteObject(bmp); memset(&g_g, 0, sizeof g_g); return; }
+    if (hide && target && IsWindow(target)) {
+        if (g_pre_h == target) { g_g.hid = 1; g_g.added = 1; g_pre_h = NULL; }                            /* already hidden by the caller: no blink */
+        else { LONG_PTR ex = GetWindowLongPtrW(target, GWL_EXSTYLE); if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(target, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(target, 0, 0, LWA_ALPHA); g_g.added = 1; g_g.hid = 1; } }
+    }
     ghost_frame(0);                                   /* first picture before the window is shown: no blank flash */
     ShowWindow(g_g.w, SW_SHOWNA); SetTimer(g_g.w, 1, (UINT)((long)bw * bh > 1500000L ? (frame_ms() < 24 ? 24 : frame_ms()) : frame_ms()), NULL);
 }
@@ -163,40 +175,64 @@ static int ghost_cfg(int kind, int *ms, const char **eff) { const char *d; retur
 static int want_bounce(const char *e) { return !strcmp(e, "pop") || cfg_bool("anim_bounce"); }
 static RECT bar_slot(HWND h) { RECT tb; if (!bar_entry_rect(h, &tb)) tb = bar_rect(); if (tb.right - tb.left < 24) tb.right = tb.left + 24; if (tb.bottom - tb.top < 24) tb.bottom = tb.top + 24; return tb; }
 
+static void do_maximize(HWND h) {
+    ShowWindow(h, SW_MAXIMIZE);
+    if (cfg_bool("reveal_auto")) { int sw, sh; screen_size(&sw, &sh); SetWindowPos(h, NULL, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE); }       /* reveal bar on: maximise covers the whole screen */
+}
 void anim_minimize(HWND h) {
     RECT r; int ms, bw, bh; const char *e;
     if (!ghost_cfg(K_MIN, &ms, &e) || !usable(h, &r)) { ShowWindow(h, SW_MINIMIZE); return; }
     HBITMAP b = capture_win(h, &bw, &bh); if (!b) { ShowWindow(h, SW_MINIMIZE); return; }
     gc_put(h, b, bw, bh); int fade = !strcmp(e, "fade");
-    ShowWindow(h, SW_MINIMIZE);                                   /* the real window leaves at once and keeps its size */
-    ghost_start(h, b, bw, bh, r, fade ? r : bar_slot(h), ms, 255, fade ? 0 : 70, want_bounce(e), 0, 0);
+    ghost_start(h, b, bw, bh, r, fade ? r : bar_slot(h), ms, 255, fade ? 0 : 70, want_bounce(e), 0, 0);       /* the snapshot is already there ... */
+    ShowWindow(h, SW_MINIMIZE);                                                                              /* ... when the real window leaves (it keeps its size) */
 }
 void anim_maximize(HWND h) {
     RECT r, wk = work_rect(); int ms, bw, bh; const char *e;
-    if (!ghost_cfg(K_MAX, &ms, &e) || !usable(h, &r) || IsZoomed(h)) { ShowWindow(h, SW_MAXIMIZE); return; }
-    HBITMAP b = capture_win(h, &bw, &bh); if (!b) { ShowWindow(h, SW_MAXIMIZE); return; }
+    if (cfg_bool("reveal_auto")) { int sw_, sh_; screen_size(&sw_, &sh_); wk.left = wk.top = 0; wk.right = sw_; wk.bottom = sh_; }
+    if (!ghost_cfg(K_MAX, &ms, &e) || !usable(h, &r) || IsZoomed(h)) { do_maximize(h); return; }
+    HBITMAP b = capture_win(h, &bw, &bh); if (!b) { do_maximize(h); return; }
     gc_put(h, b, bw, bh); int fade = !strcmp(e, "fade");
     ghost_start(h, b, bw, bh, r, fade ? r : wk, ms, 255, fade ? 0 : 255, want_bounce(e), !fade, 0);
-    ShowWindow(h, SW_MAXIMIZE);                                   /* normal position is stored = where the button was clicked */
+    do_maximize(h);                                   /* normal position is stored = where the button was clicked */
 }
 void anim_restore(HWND h) {
     int ms, bw, bh; const char *e; RECT r, from; int on = ghost_cfg(K_REST, &ms, &e);
     if (IsIconic(h)) {
-        HBITMAP b = on ? anim_cached_bitmap(h, &bw, &bh) : NULL; ShowWindow(h, SW_RESTORE);
-        if (!b || !GetWindowRect(h, &r) || r.right - r.left < 40) return; int fade = !strcmp(e, "fade");
-        ghost_start(h, b, bw, bh, fade ? r : bar_slot(h), r, ms, fade ? 0 : 70, 255, want_bounce(e), !fade, 0);
+        HBITMAP b = on ? anim_cached_bitmap(h, &bw, &bh) : NULL; if (b) pre_hide(h); ShowWindow(h, SW_RESTORE);          /* hidden first: no flash of the final window */
+        if (!b) return; if (!GetWindowRect(h, &r) || r.right - r.left < 40) { pre_unhide(h); return; } int fade = !strcmp(e, "fade");
+        ghost_start(h, b, bw, bh, fade ? r : bar_slot(h), r, ms, fade ? 0 : 70, 255, want_bounce(e), 1, 0);
     } else if (IsZoomed(h)) {
         if (!on || !GetWindowRect(h, &from)) { ShowWindow(h, SW_RESTORE); return; }
-        HBITMAP b = capture_win(h, &bw, &bh); ShowWindow(h, SW_RESTORE);
-        if (!b || !GetWindowRect(h, &r)) { if (b) DeleteObject(b); return; } int fade = !strcmp(e, "fade");
-        ghost_start(h, b, bw, bh, fade ? r : from, r, ms, 255, fade ? 0 : 255, want_bounce(e), !fade, 1);
+        HBITMAP b = capture_win(h, &bw, &bh); if (b) pre_hide(h); ShowWindow(h, SW_RESTORE);
+        if (!b || !GetWindowRect(h, &r)) { if (b) { pre_unhide(h); DeleteObject(b); } return; } int fade = !strcmp(e, "fade");
+        ghost_start(h, b, bw, bh, fade ? r : from, r, ms, 255, fade ? 0 : 255, want_bounce(e), 1, 1);
     } else ShowWindow(h, SW_RESTORE);
 }
 
+static struct { HWND h; DWORD t, vt; } g_ph[16]; static int g_nph;
+static void ph_release(int i) {
+    HWND h = g_ph[i].h; if (IsWindow(h)) { SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA); LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE); SetWindowLongPtrW(h, GWL_EXSTYLE, ex & ~(LONG_PTR)WS_EX_LAYERED); InvalidateRect(h, NULL, TRUE); }
+    g_ph[i] = g_ph[--g_nph];
+}
+void anim_prehide(HWND h) {                           /* HSHELL_WINDOWCREATED: hide a new program window before it can flash on screen */
+    int ms; const char *e, *d; if (!cfg_bool("animations") || !kind_cfg(K_OPEN, &ms, &e, &d) || !h || !IsWindow(h) || g_nph >= 16) return;
+    LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE), ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+    if (GetWindow(h, GW_OWNER) || (ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT)) || !((st & WS_CAPTION) == WS_CAPTION || (st & WS_THICKFRAME)) || is_ours(h)) return;
+    DWORD pid = 0; GetWindowThreadProcessId(h, &pid); if (pid == GetCurrentProcessId()) return;
+    SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA); g_ph[g_nph].h = h; g_ph[g_nph].t = GetTickCount(); g_ph[g_nph++].vt = 0;
+}
+void anim_prehide_tick(void) {                        /* never leave a window hidden: give it back if it was not animated */
+    DWORD now = GetTickCount(); for (int i = g_nph - 1; i >= 0; i--) { if (!IsWindow(g_ph[i].h)) { g_ph[i] = g_ph[--g_nph]; continue; }
+        if (!g_ph[i].vt && IsWindowVisible(g_ph[i].h)) g_ph[i].vt = now; if (now - g_ph[i].t > 5000 || (g_ph[i].vt && now - g_ph[i].vt > 600)) ph_release(i); }
+}
+static int ph_take(HWND h) { for (int i = 0; i < g_nph; i++) if (g_ph[i].h == h) { g_ph[i] = g_ph[--g_nph]; return 1; } return 0; }
+static void ph_give_back(HWND h) { g_ph[g_nph].h = h; g_ph[g_nph++].t = 0; ph_release(g_nph - 1); }
 void anim_window(HWND h, int closing) {
-    RECT r; int ms, bw, bh; const char *e, *d; int on = kind_cfg(closing ? K_CLOSE : K_OPEN, &ms, &e, &d);
-    if (!cfg_bool("animations") || !on || !usable(h, &r) || IsZoomed(h)) { if (closing) PostMessageW(h, WM_CLOSE, 0, 0); return; }
-    HBITMAP b = capture_win(h, &bw, &bh); if (!b) { if (closing) PostMessageW(h, WM_CLOSE, 0, 0); return; }
+    RECT r; int ms, bw, bh; const char *e, *d; int on = kind_cfg(closing ? K_CLOSE : K_OPEN, &ms, &e, &d); int pre = !closing && ph_take(h);
+    if (!cfg_bool("animations") || !on || !usable(h, &r) || IsZoomed(h)) { if (pre) ph_give_back(h); if (closing) PostMessageW(h, WM_CLOSE, 0, 0); return; }
+    HBITMAP b = capture_win(h, &bw, &bh); if (!b) { if (pre) ph_give_back(h); if (closing) PostMessageW(h, WM_CLOSE, 0, 0); return; }
+    if (pre) g_pre_h = h;                                                       /* already hidden: the snapshot takes over without a blink */
     RECT other = r; int slide = !strcmp(e, "slide"), fade = !strcmp(e, "fade");
     if (slide) { int sw, sh; screen_size(&sw, &sh); int dist = (!strcmp(d, "left") || !strcmp(d, "right")) ? (sw < 480 ? sw : 480) : (sh < 360 ? sh : 360); other = anim_offset(r, d, dist * 2 / 3); }
     else if (!fade) { int dx = (r.right - r.left) * 22 / 200, dy = (r.bottom - r.top) * 22 / 200; InflateRect(&other, -dx, -dy); }          /* zoom / pop: from 78 % */

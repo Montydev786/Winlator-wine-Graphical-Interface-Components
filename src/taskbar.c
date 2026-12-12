@@ -460,9 +460,16 @@ static void draw(HDC dc, int W, int H) {
     SelectObject(dc, old_font);
 }
 
+static int bar_round(void) { return corner_on("taskbar") && cfg_int("corner_radius") > 0 && strcmp(cfg_str("bar_style"), "raised"); }
+static int bar_round_alpha(void) { return bar_round() && g_round_alpha_on(); }
+static int bar_opacity(void) { int p = glass_on("taskbar") ? cfg_int("glass_opacity") : 100; if (p < 30) p = 30; if (p > 100) p = 100; return 255 * p / 100; }
 static void paint(void) {
     PAINTSTRUCT ps; HDC hdc = BeginPaint(g_bar_hwnd, &ps); int W, H; client(&W, &H); ui_target("taskbar");
-    if (W > 0 && H > 0) { HDC mem = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, W, H); HGDIOBJ old = SelectObject(mem, bmp);
+    if (W > 0 && H > 0 && bar_round_alpha()) {                                  /* rounded: per-pixel alpha, transparent corners */
+        void *bits = NULL; HDC mem = CreateCompatibleDC(hdc); HBITMAP bmp = g_dib(hdc, W, H, &bits);
+        if (bmp && bits) { HGDIOBJ old = SelectObject(mem, bmp); draw(mem, W, H); g_present_alpha(g_bar_hwnd, mem, bits, W, H, corner_px(W, H), bar_opacity()); SelectObject(mem, old); }
+        if (bmp) DeleteObject(bmp); DeleteDC(mem);
+    } else if (W > 0 && H > 0) { HDC mem = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, W, H); HGDIOBJ old = SelectObject(mem, bmp);
         draw(mem, W, H); BitBlt(hdc, 0, 0, W, H, mem, 0, 0, SRCCOPY); SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); }
     EndPaint(g_bar_hwnd, &ps);
 }
@@ -687,7 +694,8 @@ static void fast_tick(void) {
     g_fast++;
     if (!g_bar_hwnd) return;
     if (g_fast % 4 == 0 && tray_refresh()) bar_invalidate();
-    if (g_fast % 5 == 0) reveal_tick();                                          /* keep the reveal bar above full-screen windows */
+    if (g_fast % 5 == 0) reveal_tick();
+    if (g_fast % 10 == 0) anim_prehide_tick();                                          /* keep the reveal bar above full-screen windows */
     if (g_fast % 75 == 0) { HWND f = GetForegroundWindow(); if (f && f != g_bar_hwnd && IsWindow(f) && !IsIconic(f) && is_task_window(f)) thumb_note(f); }
     DWORD now = GetTickCount();
     if (g_fast % 2 == 0 && cfg_bool("animations") && cfg_bool("anim_app_on")) scan_new_windows();
@@ -745,7 +753,7 @@ static void on_left_up(int kind, int idx) {
         if (kind == H_ENTRY && idx >= 0 && !wcscmp(g_entries[idx].key, pk)) click_entry(&g_entries[idx]);
         return;
     }
-    if (kind == H_CLOCK) { settings_open_page("Clock and buttons"); return; }
+    if (kind == H_CLOCK) { settings_open_page("Start button, search and clock"); return; }
     if (kind == H_MODE) { app_toggle_desktop(); return; }
     if (kind == H_NOTIF) { quick_toggle(); return; }
     if (kind >= H_BTN1 && kind <= H_BTN4) { JNode *bb = cfg_node("bar_buttons"), *bn = bb ? json_get(bb, kind == H_BTN1 ? "btn1" : kind == H_BTN2 ? "btn2" : kind == H_BTN3 ? "btn3" : "btn4") : NULL, *ac = bn ? json_get(bn, "action") : NULL;
@@ -758,7 +766,7 @@ static LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (g_shellhook_msg && msg == g_shellhook_msg) {
         UINT event = (UINT)(wp & 0x7FFF);
         if (wp == 0x8006) flash_add((HWND)lp); else if (event == 4) flash_del((HWND)lp);
-        else if (event == 1 && g_npending < 16) { g_pending[g_npending] = (HWND)lp; g_pending_t[g_npending++] = GetTickCount(); }
+        else if (event == 1 && g_npending < 16) { anim_prehide((HWND)lp); g_pending[g_npending] = (HWND)lp; g_pending_t[g_npending++] = GetTickCount(); }
         g_need_hard = 1; skin_sync_all(); bar_refresh(event == 6); bar_invalidate(); return 0;
     }
     int hd; LRESULT mr;
@@ -801,9 +809,11 @@ void bar_apply(void) {
     if (!g_bar_hwnd) return;
     RECT b = bar_rect(); g_final = b; int w = rw(&b), h = b.bottom - b.top;
     if (!g_bar_hidden && !anim_busy(g_bar_hwnd)) SetWindowPos(g_bar_hwnd, HWND_TOPMOST, b.left, b.top, w, h, SWP_NOACTIVATE);
-    if (corner_on("taskbar") && cfg_int("corner_radius") > 0 && strcmp(cfg_str("bar_style"), "raised")) { int r = corner_px(w, h); SetWindowRgn(g_bar_hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), TRUE); }
+    if (bar_round() && !bar_round_alpha()) { int r = corner_px(w, h); SetWindowRgn(g_bar_hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), TRUE); }
     else SetWindowRgn(g_bar_hwnd, NULL, TRUE);
-    apply_work_area(); apply_glass(g_bar_hwnd, glass_on("taskbar"), cfg_int("glass_opacity"));
+    apply_work_area();
+    if (bar_round_alpha()) { LONG_PTR ex = GetWindowLongPtrW(g_bar_hwnd, GWL_EXSTYLE); SetWindowLongPtrW(g_bar_hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED); InvalidateRect(g_bar_hwnd, NULL, FALSE); }       /* opacity is part of the per-pixel alpha */
+    else apply_glass(g_bar_hwnd, glass_on("taskbar"), cfg_int("glass_opacity"));
     HWND wine = FindWindowW(L"Shell_TrayWnd", NULL);
     if (wine) {
         if (cfg_bool("hide_wine_taskbar") && cfg_bool("tray_icons")) { SetWindowPos(wine, NULL, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); ShowWindow(wine, SW_SHOWNOACTIVATE); }

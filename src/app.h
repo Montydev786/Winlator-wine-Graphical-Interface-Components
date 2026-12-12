@@ -94,6 +94,9 @@ void g_vgrad(HDC dc, RECT r, COLORREF c1, COLORREF c2, int step);
 void g_text(HDC dc, const wchar_t *s, RECT r, UINT flags, COLORREF c);
 void g_glass_blit(HDC dc, int slot, int w, int h, COLORREF base); /* slot 0=bar 1=start */
 void g_glass_clear(void);
+int  g_round_alpha_on(void);
+HBITMAP g_dib(HDC dc, int w, int h, void **bits);
+void g_present_alpha(HWND hwnd, HDC mem, void *bits, int w, int h, int ew, int opacity);
 void g_glass_pos(int x, int y);                                  /* where the glass window is on the screen (for the blur) */
 void g_liquid(HDC dc, RECT r, int radius, int strength);        /* 3D liquid glass: gloss, light bending, specular rim */
 void layout_fix(void);                                          /* un-stack / un-glitch overlapping elements */
@@ -104,7 +107,7 @@ int  in_rect(const RECT *r, int x, int y);
 /* -------------------------------------------------------- glyphs / elements */
 enum { G_NINEBOX, G_WINLOGO, G_POWER, G_GEAR, G_RUN, G_PROGRAMS, G_SYSTEM, G_COLLAPSE, G_SEARCH, G_USER, G_DESK,
        G_PREVIEW, G_PLUS, G_SWITCH, G_CHEVRON_R, G_CHEVRON_D, G_FOLDER, G_DOC, G_PIC, G_MUSIC, G_PC, G_PANEL, G_HELP,
-       G_CLOSE, G_MIN, G_MAX, G_RESTORE, G_PIN, G_SNAP, G_SHADE, G_PLAY_, G_BELL, G_PIN2, G_SHUFFLE, G_COUNT };
+       G_CLOSE, G_MIN, G_MAX, G_RESTORE, G_PIN, G_SNAP, G_SHADE, G_PLAY_, G_BELL, G_PIN2, G_SHUFFLE, G_DICE, G_DICE3, G_COUNT };
 void glyph_draw(int g, HDC dc, RECT r, COLORREF c);
 int  img_draw(HDC dc, const wchar_t *path, RECT r, COLORREF tint, int use_tint);
 void img_clear(void);
@@ -146,6 +149,14 @@ int      img_cover(HDC dc, const wchar_t *path, RECT r, int alpha_pct);
 int      ui_input(HWND owner, const wchar_t *title, wchar_t *buf, int n);          /* 1 = OK */
 int      pick_color_ex(HWND owner, COLORREF cur, COLORREF *out);                   /* 1 chosen, 2 default, 0 cancel */
 void     app_backup_save(HWND owner);
+void ctrl_save(HWND owner);
+void ctrl_load(HWND owner);
+void sys_apply_now(void);
+const char *settings_key_label(const char *key);
+int quick_builtin_count(void);
+const char *quick_builtin_id(int i);
+const wchar_t *quick_builtin_label(int i);
+void quick_item_label(const char *id, wchar_t *out, int n);
 void     look_save(HWND owner);
 void     look_apply(HWND owner);
 void     cfg_reset(void);
@@ -230,6 +241,8 @@ int   anim_busy(HWND h);
 RECT  anim_offset(RECT r, const char *dir, int dist);
 const char *anim_edge_dir(const char *pos);
 void  anim_window(HWND h, int closing);
+void  anim_prehide(HWND h);
+void  anim_prehide_tick(void);
 void  anim_minimize(HWND h);
 void  anim_maximize(HWND h);
 void  anim_restore(HWND h);

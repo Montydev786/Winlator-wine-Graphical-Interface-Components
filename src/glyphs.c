@@ -130,6 +130,12 @@ void glyph_draw(int g, HDC dc, RECT r, COLORREF c) {
         pen_on(&p, dc, c, lw, 0); MoveToEx(dc, cx - h / 2, cy - h / 4, NULL); LineTo(dc, cx, cy + h / 4); LineTo(dc, cx + h / 2, cy - h / 4); pen_off(&p); break;
     case G_BELL: { pen_on(&p, dc, c, lw, 0); Arc(dc, cx - h * 6 / 10, cy - h * 8 / 10, cx + h * 6 / 10, cy + h * 4 / 10, cx + h * 6 / 10, cy, cx - h * 6 / 10, cy);
         MoveToEx(dc, cx - h * 6 / 10, cy - h / 10, NULL); LineTo(dc, cx - h * 8 / 10, cy + h / 2); LineTo(dc, cx + h * 8 / 10, cy + h / 2); LineTo(dc, cx + h * 6 / 10, cy - h / 10); pen_off(&p); pen_on(&p, dc, c, lw, 1); Ellipse(dc, cx - h / 8, cy + h * 6 / 10, cx + h / 8, cy + h * 9 / 10); pen_off(&p); break; }
+    case G_DICE: case G_DICE3: {                                       /* a die: 5 pips = tiles, 3 pips = app list */
+        pen_on(&p, dc, c, lw, 0); RoundRect(dc, cx - h, cy - h, cx + h, cy + h, h / 2 + 1, h / 2 + 1); pen_off(&p);
+        int d = h / 5 > 1 ? h / 5 : 2, o = h * 55 / 100; pen_on(&p, dc, c, lw, 1);
+        if (g == G_DICE) { Ellipse(dc, cx - d, cy - d, cx + d + 1, cy + d + 1); Ellipse(dc, cx - o - d, cy - o - d, cx - o + d + 1, cy - o + d + 1); Ellipse(dc, cx + o - d, cy - o - d, cx + o + d + 1, cy - o + d + 1); Ellipse(dc, cx - o - d, cy + o - d, cx - o + d + 1, cy + o + d + 1); Ellipse(dc, cx + o - d, cy + o - d, cx + o + d + 1, cy + o + d + 1); }
+        else { Ellipse(dc, cx - d, cy - d, cx + d + 1, cy + d + 1); Ellipse(dc, cx - o - d, cy - o - d, cx - o + d + 1, cy - o + d + 1); Ellipse(dc, cx + o - d, cy + o - d, cx + o + d + 1, cy + o + d + 1); }
+        pen_off(&p); break; }
     case G_SHUFFLE: { pen_on(&p, dc, c, lw, 0); MoveToEx(dc, cx - h, cy - h / 2, NULL); LineTo(dc, cx + h, cy + h / 2); MoveToEx(dc, cx - h, cy + h / 2, NULL); LineTo(dc, cx + h, cy - h / 2);
         MoveToEx(dc, cx + h, cy + h / 2, NULL); LineTo(dc, cx + h / 3, cy + h / 2); MoveToEx(dc, cx + h, cy + h / 2, NULL); LineTo(dc, cx + h, cy - h / 8);
         MoveToEx(dc, cx + h, cy - h / 2, NULL); LineTo(dc, cx + h / 3, cy - h / 2); MoveToEx(dc, cx + h, cy - h / 2, NULL); LineTo(dc, cx + h, cy + h / 8); pen_off(&p); break; }
