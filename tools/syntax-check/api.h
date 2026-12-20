@@ -104,3 +104,6 @@ W_(int) ExtSelectClipRgn(HDC, HRGN, int);
 W_(int) SaveDC(HDC);
 W_(BOOL) RestoreDC(HDC, int);
 W_(int) FrameRect(HDC, const RECT *, HBRUSH);
+
+typedef HANDLE HDWP;
+W_(HDWP) BeginDeferWindowPos(int); W_(HDWP) DeferWindowPos(HDWP, HWND, HWND, int, int, int, int, UINT); W_(BOOL) EndDeferWindowPos(HDWP);

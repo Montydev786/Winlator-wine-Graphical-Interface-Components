@@ -248,3 +248,13 @@ typedef struct { POINT ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptM
 #define GWLP_USERDATA (-21)
 #define WM_CAPTURECHANGED 0x0215
 #define DT_PATH_ELLIPSIS 0x4000
+
+#ifndef WM_MBUTTONDOWN
+#define WM_MBUTTONDOWN 0x0207
+#endif
+#ifndef VK_SPACE
+#define VK_SPACE 0x20
+#endif
+#ifndef MA_ACTIVATE
+#define MA_ACTIVATE 1
+#endif
