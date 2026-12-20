@@ -12,10 +12,10 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "WinShell Taskbar & Desktop"
-      VALUE "ProductName", "WinShell"
+      VALUE "FileDescription", "DeskMon - desktop interface for Wine & Winlator"
+      VALUE "ProductName", "DeskMon"
       VALUE "FileVersion", "7.0.0.0"
-      VALUE "OriginalFilename", "WinShell.exe"
+      VALUE "OriginalFilename", "DeskMon.exe"
     END
   END
   BLOCK "VarFileInfo"

@@ -280,7 +280,7 @@ void desktop_apply(void) {
     if (!cfg_bool("full_desktop")) { if (g_w) ShowWindow(g_w, SW_HIDE); return; }
     if (!g_w) {
         WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.style = CS_DBLCLKS; wc.lpfnWndProc = proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
-        int sw, sh; screen_size(&sw, &sh); g_w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, L"WinShell Desktop", WS_POPUP, 0, 0, sw, sh, NULL, NULL, wc.hInstance, NULL); if (!g_w) return; SetTimer(g_w, 1, 1000, NULL);
+        int sw, sh; screen_size(&sw, &sh); g_w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, L"DeskMon Desktop", WS_POPUP, 0, 0, sw, sh, NULL, NULL, wc.hInstance, NULL); if (!g_w) return; SetTimer(g_w, 1, 1000, NULL);
     }
     int sw, sh; screen_size(&sw, &sh); SetWindowPos(g_w, HWND_BOTTOM, 0, 0, sw, sh, SWP_NOACTIVATE); if (!IsWindowVisible(g_w)) { ShowWindow(g_w, SW_SHOWNA); desktop_sync(); } InvalidateRect(g_w, NULL, FALSE);
 }

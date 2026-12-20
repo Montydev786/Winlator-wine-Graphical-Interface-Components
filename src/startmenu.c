@@ -1,4 +1,4 @@
-/* WinShell Start panel: Windows 10 tiles, Windows 7 / Zorin two-column with links pane,
+/* DeskMon Start panel: Windows 10 tiles, Windows 7 / Zorin two-column with links pane,
  * Windows 11 / macOS / GNOME icon grid, Windows 98 classic. */
 #include "app.h"
 #include <commdlg.h>
@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wctype.h>
+#include <math.h>
 
 #define CLASS_NAME L"WinShellStart"
 #define EDIT_ID 200
@@ -47,7 +48,7 @@ static const PaneLink LINKS[] = {
     { "downloads", "Downloads", L"%USERPROFILE%\\Downloads", NULL, G_FOLDER }, { "computer", "Computer", L"explorer.exe", L"/e,::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", G_PC },
     { "controlpanel", "Control Panel", L"control.exe", NULL, G_PANEL }, { "devices", "Devices and Printers", L"control.exe", L"printers", G_PC },
     { "taskmgr", "Task Manager", L"taskmgr.exe", NULL, G_SYSTEM }, { "run", "Run...", L"", NULL, G_RUN }, { "help", "Help and Support", L"winhlp32.exe", NULL, G_HELP },
-    { "settings", "WinShell Settings", L"", NULL, G_GEAR } };
+    { "settings", "DeskMon Settings", L"", NULL, G_GEAR } };
 #define NLINKS ((int)(sizeof LINKS / sizeof LINKS[0]))
 int pane_link_count(void) { return NLINKS; }
 const char *pane_link_id(int i) { return LINKS[i].id; }
@@ -168,8 +169,11 @@ static void geometry(Geo *g) {
     }
     if (!el_show(E_SM_USER)) g->user = R(0, 0, 0, 0); if (!el_show(E_SM_ADD)) g->add = R(0, 0, 0, 0);
     if (!el_show(E_SM_SEARCH) || cfg_bool("start_search_in_bar")) g->has_search = 0;
-    if (!el_show(E_SM_SWITCH)) g->sw = R(0, 0, 0, 0);
-    if (g->sw.right > g->sw.left && g->has_pane) { g->shufb = R(g->sw.left - px(36), g->sw.top, g->sw.left - px(4), g->sw.bottom); if (!strcmp(cfg_str("list_view"), "tiles")) g->shufl = R(g->sw.left - px(72), g->sw.top, g->sw.left - px(40), g->sw.bottom); }
+    RECT swb = g->sw; if (!el_show(E_SM_SWITCH)) g->sw = R(0, 0, 0, 0);
+    if (swb.right > swb.left && g->has_pane) {                                                /* the two shuffle buttons are elements: on / off, icon, colour, position */
+        if (el_show(E_SM_SHUFT)) g->shufb = el_apply(E_SM_SHUFT, R(swb.left - px(36), swb.top, swb.left - px(4), swb.bottom));
+        if (el_show(E_SM_SHUFL) && !strcmp(cfg_str("list_view"), "tiles") && (g->has_list || (g->mode == LY_GRID && g_grid_all))) g->shufl = el_apply(E_SM_SHUFL, R(swb.left - px(72), swb.top, swb.left - px(40), swb.bottom));       /* only for the tiles view of the app list */
+    }
     if (g->user.right > g->user.left) offs(E_SM_USER, &g->user); if (g->add.right > g->add.left) offs(E_SM_ADD, &g->add);
     if (g->has_search || g->search.right > g->search.left) offs(E_SM_SEARCH, &g->search);
     if (g->sw.right > g->sw.left) offs(E_SM_SWITCH, &g->sw);
@@ -397,6 +401,12 @@ static COLORREF tile_color(int idx, const wchar_t *path, HICON ic, const Theme *
     if (!strcmp(mode, "icon")) return c_shade(icon_accent(ic, th->accent), 0.55); if (!strcmp(mode, "accent")) return c_shade(th->accent, 0.8);
     return TILE_COLORS[(idx + g_shuffle_seed) % (int)(sizeof TILE_COLORS / sizeof TILE_COLORS[0])];
 }
+static COLORREF list_tile_color(int idx, const wchar_t *path, HICON ic, const Theme *th) {     /* app list in the tiles view: random colours on / off */
+    if (!cfg_bool("list_tile_random")) { const char *c = cfg_str("list_tile_color"); return c[0] ? c_hex(c, th->accent) : c_shade(th->accent, 0.8); }
+    char *u = utf8_from_w(path); JNode *tc = json_get(cfg_node("list_tile_colors"), u); free(u);
+    if (tc && tc->s && tc->s[0]) return c_hex(tc->s, th->accent);
+    return tile_color(idx, path, ic, th);
+}
 static int rand_size_mode(void) {
     const char *sz = cfg_str("start_size"); int limit = strcmp(sz, "xlarge") && strcmp(sz, "huge") && strcmp(sz, "full") && strcmp(sz, "fullscreen");   /* panel level 4 (large) or smaller: only 4x4 and below */
     int ok[26], n = 0; for (int i = 0; i < 26; i++) { int a, b; size_mode_parse(SIZE_MODES[i], &a, &b); if (limit && (a > 4 || b > 4)) continue; ok[n++] = i; }
@@ -444,6 +454,80 @@ static void draw_search_box(HDC dc, const Geo *g, const Theme *th, int glass) {
     if (!g->has_search) return; RECT sr = g->search; if (glass) g_alpha(dc, sr, th->input, 205); else g_fill(dc, sr, th->input);
     g_frame(dc, sr, g_query[0] ? th->accent : th->active, 1); el_draw(dc, E_SM_SEARCH, R(sr.left + px(8), sr.top + px(6), sr.left + px(8) + (sr.bottom - sr.top - px(12)), sr.bottom - px(6)), th->dim, G_SEARCH);
 }
+/* ---- tile faces + the flip animation (card flip / cube rotate) ------------------------------------------------------------------------ */
+typedef struct { int list, sw, sh; const wchar_t *name; HICON ic; int glass; const Theme *th; } FaceCtx;   /* list: 0 pinned tile, 1 app-list tile */
+static void face_pane(HDC dc, RECT r, const FaceCtx *x, COLORREF color, int hot) {
+    const Theme *th = x->th; int w = r.right - r.left, h = r.bottom - r.top;
+    if (x->glass) g_alpha(dc, r, color, 225); else g_fill(dc, r, color);
+    if (liquid_on("tiles")) g_liquid(dc, r, px(4), cfg_int("liquid_strength"));
+    if (hot) g_frame(dc, r, RGB(255, 255, 255), 2);
+    double f = x->sw == 1 && x->sh == 1 ? 0.42 : (x->sw == 2 && x->sh == 1 ? 0.38 : 0.34); int isz = (int)((w < h ? w : h) * f); if (isz < 16) isz = 16; if (isz > 96) isz = 96;
+    int wide = x->sw == 2 && x->sh == 1; int ix = wide ? r.left + px(12) : r.left + (w - isz) / 2, iy = wide ? r.top + (h - isz) / 2 - px(6) : r.top + (int)(h * 0.14);
+    g_icon_name(dc, x->ic, x->name, ix, iy, isz, cfg_int("start_icon_alpha"));
+    g_text(dc, x->name, R(r.left + px(6), r.bottom - px(26), r.right - px(4), r.bottom - px(4)), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, RGB(255, 255, 255)));
+}
+static void face_list(HDC dc, RECT q, const FaceCtx *x, COLORREF col, int hot) {
+    const Theme *th = x->th; int w = q.right - q.left, rh = q.bottom - q.top;
+    if (x->glass) g_alpha(dc, q, col, 225); else g_fill(dc, q, col);
+    if (liquid_on("tiles")) g_liquid(dc, q, px(4), cfg_int("liquid_strength"));
+    if (hot) g_frame(dc, q, RGB(255, 255, 255), 2);
+    int isz = (w < rh ? w : rh) * 42 / 100; g_icon_name(dc, x->ic, x->name, q.left + px(10), q.top + (rh - isz) / 2 - px(8), isz, cfg_int("start_icon_alpha"));
+    g_text(dc, x->name, R(q.left + px(6), q.bottom - px(28), q.right - px(4), q.bottom - px(4)), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, RGB(255, 255, 255)));
+}
+static void face_any(HDC dc, RECT r, const FaceCtx *x, COLORREF c, int hot) { if (x->list) face_list(dc, r, x, c, hot); else face_pane(dc, r, x, c, hot); }
+
+#define MAX_FLIP 160
+#define MAX_TOV  512
+typedef struct { int list; wchar_t path[MAX_PATH]; DWORD t0; COLORREF from, to; int style; } Flip;       /* style 0 card flip, 1 cube rotate */
+typedef struct { int list; wchar_t path[MAX_PATH]; COLORREF col; } TOv;                                    /* colour a tile has after it was flipped (until the panel is closed) */
+static Flip g_flip[MAX_FLIP]; static int g_nflip; static TOv g_tov[MAX_TOV]; static int g_ntov;
+static int tov_find(int list, const wchar_t *p) { for (int i = 0; i < g_ntov; i++) if (g_tov[i].list == list && !wcscmp(g_tov[i].path, p)) return i; return -1; }
+static void tov_set(int list, const wchar_t *p, COLORREF c) { int i = tov_find(list, p); if (i < 0) { if (g_ntov >= MAX_TOV) return; i = g_ntov++; g_tov[i].list = list; lstrcpynW(g_tov[i].path, p, MAX_PATH); } g_tov[i].col = c; }
+static int flip_idx(int list, const wchar_t *p) { for (int i = 0; i < g_nflip; i++) if (g_flip[i].list == list && !wcscmp(g_flip[i].path, p)) return i; return -1; }
+static COLORREF eff_color(int list, int idx, const wchar_t *path, HICON ic, const Theme *th) {
+    int k = tov_find(list, path); if (k >= 0) return g_tov[k].col;
+    return list ? list_tile_color(idx, path, ic, th) : tile_color(idx, path, ic, th);
+}
+static int flip_ms(void) { int ms = cfg_int("tile_flip_ms"); return ms < 200 ? 200 : (ms > 3000 ? 3000 : ms); }
+/* 0 = not flipping, 1 = waiting for its turn (still the old face), 2 = turning (progress in *p) */
+static int flip_state(int list, const wchar_t *path, double *p, Flip **out) {
+    int k = flip_idx(list, path); if (k < 0) return 0; Flip *f = &g_flip[k]; *out = f; int el = (int)(GetTickCount() - f->t0), ms = flip_ms();
+    if (el < 0) return 1;
+    if (el >= ms) { tov_set(list, path, f->to); g_flip[k] = g_flip[--g_nflip]; return 0; }
+    *p = (double)el / ms; return 2;
+}
+static void flip_prune(void) {
+    int ms = flip_ms(); for (int i = g_nflip - 1; i >= 0; i--) if ((int)(GetTickCount() - g_flip[i].t0) >= ms) { tov_set(g_flip[i].list, g_flip[i].path, g_flip[i].to); g_flip[i] = g_flip[--g_nflip]; }
+}
+static void cube_part(HDC dc, RECT r, HDC src, int w, int h, int x0, int x1, double hl, double hr) {            /* one face of the cube: vertical strips, a little perspective */
+    int dw = x1 - x0; if (dw < 1) return; int step = dw > 80 ? 3 : 2;
+    for (int x = x0; x < x1; x += step) {
+        int xe = x + step > x1 ? x1 : x + step; double t = (double)((x + xe) / 2 - x0) / dw; int hh = (int)(h * (hl + (hr - hl) * t)); if (hh < 2) hh = 2;
+        int sx = (int)((double)(x - x0) * w / dw), sx2 = (int)((double)(xe - x0) * w / dw); if (sx2 <= sx) sx2 = sx + 1; if (sx2 > w) sx2 = w; if (sx >= w) sx = w - 1;
+        StretchBlt(dc, r.left + x, r.top + (h - hh) / 2, xe - x, hh, src, sx, 0, sx2 - sx, h, SRCCOPY);
+    }
+}
+static void flip_draw(HDC dc, RECT r, const FaceCtx *x, const Flip *f, double p) {
+    int w = r.right - r.left, h = r.bottom - r.top; if (w < 6 || h < 6) { face_any(dc, r, x, f->to, 0); return; }
+    void *b1 = NULL, *b2 = NULL; HBITMAP bA = g_dib(dc, w, h, &b1), bB = g_dib(dc, w, h, &b2);
+    if (!bA || !bB) { if (bA) DeleteObject(bA); if (bB) DeleteObject(bB); face_any(dc, r, x, p < 0.5 ? f->from : f->to, 0); return; }
+    HDC mA = CreateCompatibleDC(dc), mB = CreateCompatibleDC(dc); HGDIOBJ oA = SelectObject(mA, bA), oB = SelectObject(mB, bB); RECT z = { 0, 0, w, h };
+    BitBlt(mA, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); BitBlt(mB, 0, 0, w, h, dc, r.left, r.top, SRCCOPY);             /* the panel behind the tile, so glass tiles blend correctly */
+    SetBkMode(mA, TRANSPARENT); SetBkMode(mB, TRANSPARENT); HGDIOBJ fA = SelectObject(mA, g_font), fB = SelectObject(mB, g_font);
+    face_any(mA, z, x, f->from, 0); face_any(mB, z, x, f->to, 0);
+    double e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);                                                       /* ease in-out */
+    SetStretchBltMode(dc, COLORONCOLOR);
+    if (f->style == 0) {                                                                                               /* card flip: turns around its vertical middle line */
+        double sc = fabs(cos(e * 3.14159265358979)); HDC src = e < 0.5 ? mA : mB; g_alpha(src, z, RGB(0, 0, 0), (int)((1.0 - sc) * 110));
+        int dw = (int)(w * sc); if (dw < 2) dw = 2; int dh = (int)(h * (0.88 + 0.12 * sc)); StretchBlt(dc, r.left + (w - dw) / 2, r.top + (h - dh) / 2, dw, dh, src, 0, 0, w, h, SRCCOPY);
+    } else {                                                                                                           /* cube: the old face turns away, the new face turns in from the right */
+        double a = e * 1.57079632679490, c = cos(a), s = sin(a), k = 1.0 / (c + s); int wf = (int)(w * c * k + 0.5); double ed = 0.08 * sin(2 * a);
+        g_alpha(mA, z, RGB(0, 0, 0), (int)(110 * s)); g_alpha(mB, z, RGB(0, 0, 0), (int)(110 * c));
+        cube_part(dc, r, mA, w, h, 0, wf, 1.0 - 2 * ed, 1.0); cube_part(dc, r, mB, w, h, wf, w, 1.0, 1.0 - 2 * ed);
+    }
+    SelectObject(mA, fA); SelectObject(mB, fB); SelectObject(mA, oA); SelectObject(mB, oB); DeleteDC(mA); DeleteDC(mB); DeleteObject(bA); DeleteObject(bB);
+}
+
 static void draw_rows(HDC dc, RECT area, const Theme *th, int glass) {
     ui_target("startlist");
     HRGN rgn = CreateRectRgn(area.left, area.top, area.right, area.bottom); SelectClipRgn(dc, rgn);
@@ -465,9 +549,8 @@ static void draw_rows(HDC dc, RECT area, const Theme *th, int glass) {
                 g_text(dc, r->name, R(q.left + px(50) + ind, q.top, q.right - px(14), q.bottom), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, th->text)); }
             else if (g_rmode == 1) { if (hot) hl(dc, q, glass, th); int isz = (w < rh ? w : rh) * 46 / 100; g_icon_name(dc, ic, r->name, (q.left + q.right) / 2 - isz / 2, q.top + px(6), isz, cfg_int("start_icon_alpha"));
                 HGDIOBJ o = SelectObject(dc, g_font_small); g_text(dc, r->name, R(q.left + 2, q.top + px(10) + isz, q.right - 2, q.bottom - 2), DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, th->text)); SelectObject(dc, o); }
-            else { COLORREF col = tile_color(i, r->path, ic, th); if (glass) g_alpha(dc, q, col, 225); else g_fill(dc, q, col); if (liquid_on("tiles")) g_liquid(dc, q, px(4), cfg_int("liquid_strength")); if (hot) g_frame(dc, q, RGB(255, 255, 255), 2);
-                int isz = (w < rh ? w : rh) * 42 / 100; g_icon_name(dc, ic, r->name, q.left + px(10), q.top + (rh - isz) / 2 - px(8), isz, cfg_int("start_icon_alpha"));
-                g_text(dc, r->name, R(q.left + px(6), q.bottom - px(28), q.right - px(4), q.bottom - px(4)), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, RGB(255, 255, 255))); }
+            else { FaceCtx fx = { 1, 0, 0, r->name, ic, glass, th }; double ft = 0; Flip *fp = NULL; int fs = flip_state(1, r->path, &ft, &fp);
+                if (fs == 2) flip_draw(dc, q, &fx, fp, ft); else face_list(dc, q, &fx, fs == 1 ? fp->from : eff_color(1, i, r->path, ic, th), hot); }
         }
     }
     SelectClipRgn(dc, NULL); DeleteObject(rgn);
@@ -507,20 +590,17 @@ static void draw_tiles(HDC dc, const Geo *g, const Theme *th, int glass) {
             g_text(dc, nm, R(r.left + isz + px(16), r.top, r.right - px(6), r.bottom), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, th->text)); continue; }
         if (flat) { if (hot) hl(dc, r, glass, th); int isz = (int)((w < h ? w : h) * 0.48); g_icon_name(dc, ic, nm, r.left + (w - isz) / 2, r.top + px(6), isz, cfg_int("start_icon_alpha"));
             g_text(dc, nm, R(r.left + 2, r.top + px(8) + isz, r.right - 2, r.bottom - 2), DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, th->text)); continue; }
-        COLORREF color = tile_color(i, t->path, ic, th); if (glass) g_alpha(dc, r, color, 225); else g_fill(dc, r, color);
-        if (liquid_on("tiles")) g_liquid(dc, r, px(4), cfg_int("liquid_strength"));
-        if (hot) g_frame(dc, r, RGB(255, 255, 255), 2);
-        double f = t->sw == 1 && t->sh == 1 ? 0.42 : (t->sw == 2 && t->sh == 1 ? 0.38 : 0.34); int isz = (int)((w < h ? w : h) * f); if (isz < 16) isz = 16; if (isz > 96) isz = 96;
-        int wide = t->sw == 2 && t->sh == 1; int ix = wide ? r.left + px(12) : r.left + (w - isz) / 2, iy = wide ? r.top + (h - isz) / 2 - px(6) : r.top + (int)(h * 0.14);
-        g_icon_name(dc, ic, nm, ix, iy, isz, cfg_int("start_icon_alpha"));
-        g_text(dc, nm, R(r.left + px(6), r.bottom - px(26), r.right - px(4), r.bottom - px(4)), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(th, RGB(255, 255, 255)));
+        { FaceCtx fx = { 0, t->sw, t->sh, nm, ic, glass, th }; double ft = 0; Flip *fp = NULL; int fs = flip_state(0, t->path, &ft, &fp);
+          if (fs == 2) flip_draw(dc, r, &fx, fp, ft); else face_pane(dc, r, &fx, fs == 1 ? fp->from : eff_color(0, i, t->path, ic, th), hot); }
     }
     SelectClipRgn(dc, NULL); DeleteObject(rgn);
 }
 
-static void draw_shuf(HDC dc, RECT r, const char *key, int glyph, const Theme *th) {        /* your own icon image, or the dice */
-    RECT q = sq(r, 62); if (cfg_str(key)[0]) { wchar_t w[MAX_PATH]; w_from_utf8_buf(cfg_str(key), w, MAX_PATH); if (img_draw(dc, w, q, IA(th, th->text), 0)) return; }
-    glyph_draw(glyph, dc, q, IA(th, th->text));
+static void draw_shuf(HDC dc, RECT r, int e, const char *legacy, int glyph, const Theme *th) {        /* the element's own icon image (Start elements page), an older setting, or the dice */
+    RECT q = sq(r, 62); COLORREF col = el_color(e, IA(th, th->text));
+    if (el_icon(e)[0]) { el_draw(dc, e, q, col, glyph); return; }
+    if (cfg_str(legacy)[0]) { wchar_t w[MAX_PATH]; w_from_utf8_buf(cfg_str(legacy), w, MAX_PATH); if (img_draw(dc, w, q, col, el_has_color(e))) return; }
+    glyph_draw(glyph, dc, q, col);
 }
 static void draw_tile_ghost(HDC dc, const Theme *th) {                    /* the tile that is being dragged follows the pointer */
     int w = cell_w(), h = cell_h(); for (int i = 0; i < g_ntiles; i++) if (g_tiles[i].sw >= 0 && !wcscmp(g_tiles[i].path, g_tdrag_src)) { w = g_tiles[i].r.right - g_tiles[i].r.left; h = g_tiles[i].r.bottom - g_tiles[i].r.top; }
@@ -555,8 +635,8 @@ static void draw(HDC dc, int W, int H) {
         if (both) { draw_tiles(dc, &g, &th, glass); draw_links(dc, &g, &th, glass); } else if (links) draw_links(dc, &g, &th, glass); else draw_tiles(dc, &g, &th, glass);
         if (g_tdrag_on) draw_tile_ghost(dc, &th);
     } else if (g.mode == LY_GRID && show_rows(&g)) { HGDIOBJ o = SelectObject(dc, g_font_big); g_text(dc, g_query[0] ? L"Search results" : L"All apps", g.title, DT_VCENTER | DT_SINGLELINE, th.text); SelectObject(dc, o); }
-    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); draw_shuf(dc, g.shufb, "shuf_icon_tiles", G_DICE, &th); }
-    if (g.shufl.right > g.shufl.left) { if (g_hover_kind == HK_SHUFL) hl(dc, g.shufl, glass, &th); draw_shuf(dc, g.shufl, "shuf_icon_list", G_DICE3, &th); }
+    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); draw_shuf(dc, g.shufb, E_SM_SHUFT, "shuf_icon_tiles", G_DICE, &th); }
+    if (g.shufl.right > g.shufl.left) { if (g_hover_kind == HK_SHUFL) hl(dc, g.shufl, glass, &th); draw_shuf(dc, g.shufl, E_SM_SHUFL, "shuf_icon_list", G_DICE3, &th); }
     if (g.sw.right > g.sw.left && g.has_pane) { if (g_hover_kind == HK_SW) hl(dc, g.sw, glass, &th); el_draw(dc, E_SM_SWITCH, sq(g.sw, 62), th.text, G_SWITCH); }
     for (int k = 0; k < 2; k++) if (g.tx[k].right > g.tx[k].left) { const char *id = k ? "stx2" : "stx1"; HGDIOBJ o2 = SelectObject(dc, g_text_font(id)); g_text(dc, g_text_str(id), g.tx[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(&th, g_text_color(id, th.text))); SelectObject(dc, o2); }
     if (g.modeb.right > g.modeb.left) { int on = cfg_bool("full_desktop"); if (g_hover_kind == HK_MODE || on) hl(dc, g.modeb, glass, &th); el_draw(dc, E_SM_MODE, sq(g.modeb, 62), IA(&th, on ? th.accent : th.text), G_DESK); }
@@ -565,7 +645,7 @@ static void draw(HDC dc, int W, int H) {
     for (int i = 0; i < 6; i++) { if (g.ri[i].right <= g.ri[i].left) continue; wchar_t key[8]; _snwprintf(key, 8, L"#%d", i);
         int hot = g_hover_kind == HK_RAIL && !wcscmp(g_hover_path, key); if (hot || (i == 1 && cfg_bool("start_programs_mode"))) hl(dc, g.ri[i], glass, &th);
         el_draw(dc, RAIL_EL[i], sq(g.ri[i], 52), IA(&th, (i == 1 && cfg_bool("start_programs_mode")) ? th.accent : th.text), RAIL_GLYPH[i]); }
-    if (g_edit_layout == 2) { int ids[16]; RECT rc[16]; int n = edit_rects(&g, ids, rc);
+    if (g_edit_layout == 2) { int ids[24]; RECT rc[24]; int n = edit_rects(&g, ids, rc);
         for (int i = 0; i < n; i++) { g_alpha(dc, rc[i], th.accent, ids[i] == E_SM_LIST || ids[i] == E_SM_PANE ? 22 : 45); g_frame(dc, rc[i], th.accent, 1); g_fill(dc, R(rc[i].right - px(8), rc[i].bottom - px(8), rc[i].right, rc[i].bottom), th.accent); } }
     SelectObject(dc, of);
 }
@@ -591,6 +671,32 @@ static void start_layer(void) {
     if (a < 0) { if (ex & WS_EX_LAYERED) SetWindowLongPtrW(g_hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)WS_EX_LAYERED); } else apply_alpha(g_hwnd, a);
 }
 static void invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
+
+/* ---- automatic shuffle: a share of the visible tiles (settings: percent) flips to a new colour, card-flip or cube style.
+ *      Pinned tiles, and the app list when it is shown in the tiles view. ---- */
+static void flip_round(void) {
+    if (!cfg_bool("tile_shuffle") || !g_hwnd) return;
+    const char *st = cfg_str("tile_flip_style");
+    if (!strcmp(st, "none")) { g_shuffle_seed++; invalidate(); return; }                      /* no animation: the colours just change */
+    Geo g; geometry(&g); Theme th = app_theme(0); srand(GetTickCount());
+    static struct { int list, idx; } cd[MAX_PINS + MAX_ROWS]; int n = 0;
+    if (g.has_pane && g.mode != LY_GRID && g_pane_style == 0 && !pane_links_only())
+        for (int i = 0; i < g_ntiles && n < MAX_PINS + MAX_ROWS; i++) { if (g_tiles[i].sw < 0) continue; RECT r = tile_screen(&g_tiles[i]); if (r.bottom > g.pane.top + px(44) && r.top < g.pane.bottom) { cd[n].list = 0; cd[n].idx = i; n++; } }
+    if (show_rows(&g) && g_rmode == 2) { RECT a = rows_area(&g);                                 /* the app list flips only in the tiles view */
+        for (int i = 0; i < g_nrows && n < MAX_PINS + MAX_ROWS; i++) { if (g_rows[i].kind != 1 && g_rows[i].kind != 2) continue; RECT q = g_rr[i]; OffsetRect(&q, a.left, a.top - g_scroll);
+            if (q.bottom > a.top && q.top < a.bottom) { cd[n].list = 1; cd[n].idx = i; n++; } } }
+    if (!n) return;
+    int pct = cfg_int("tile_flip_pct"); if (pct < 1) pct = 1; if (pct > 100) pct = 100; int cnt = (n * pct + 99) / 100; if (cnt > n) cnt = n;
+    for (int k = 0; k < cnt; k++) { int j = k + rand() % (n - k); int tl = cd[k].list, ti = cd[k].idx; cd[k].list = cd[j].list; cd[k].idx = cd[j].idx; cd[j].list = tl; cd[j].idx = ti; }
+    for (int k = 0; k < cnt && g_nflip < MAX_FLIP; k++) {
+        int list = cd[k].list, idx = cd[k].idx; const wchar_t *path = list ? g_rows[idx].path : g_tiles[idx].path; if (flip_idx(list, path) >= 0) continue;
+        HICON ic = icon_for_file(list && g_rows[idx].kind == 2 ? L"cmd.exe" : path); Flip *f = &g_flip[g_nflip++]; memset(f, 0, sizeof *f); f->list = list; lstrcpynW(f->path, path, MAX_PATH);
+        f->from = eff_color(list, idx, path, ic, &th);
+        f->to = (list && !cfg_bool("list_tile_random")) ? f->from : c_hsv(rand() % 360, 0.55 + (rand() % 30) / 100.0, 0.55 + (rand() % 35) / 100.0);
+        f->style = !strcmp(st, "cube") ? 1 : (!strcmp(st, "mix") ? rand() % 2 : 0); f->t0 = GetTickCount() + (DWORD)(rand() % 350);
+    }
+    if (g_nflip) SetTimer(g_hwnd, 6, 16, NULL);
+}
 
 /* ------------------------------------------------------------ interaction */
 static int hit(int x, int y, int *aux, wchar_t *path) {
@@ -618,12 +724,12 @@ static int hit(int x, int y, int *aux, wchar_t *path) {
     return HK_NONE;
 }
 static int kind_element(int kind, int aux) {
-    switch (kind) { case HK_RAIL: return RAIL_EL[aux]; case HK_USER: return E_SM_USER; case HK_ADD: return E_SM_ADD; case HK_SW: return E_SM_SWITCH; case HK_SEARCH: return E_SM_SEARCH; case HK_MODE: return E_SM_MODE; case HK_LISTW: return E_SM_LIST; case HK_PANEW: return E_SM_PANE; default: return -1; }
+    switch (kind) { case HK_RAIL: return RAIL_EL[aux]; case HK_USER: return E_SM_USER; case HK_ADD: return E_SM_ADD; case HK_SW: return E_SM_SWITCH; case HK_SEARCH: return E_SM_SEARCH; case HK_MODE: return E_SM_MODE; case HK_SHUF: return E_SM_SHUFT; case HK_SHUFL: return E_SM_SHUFL; case HK_LISTW: return E_SM_LIST; case HK_PANEW: return E_SM_PANE; default: return -1; }
 }
 
 void start_close(void) {
     if (!g_start_visible) return;
-    g_start_visible = 0; g_closed_at = GetTickCount(); KillTimer(g_hwnd, 5); g_edit_layout = g_edit_layout == 2 ? 0 : g_edit_layout;
+    g_start_visible = 0; g_closed_at = GetTickCount(); KillTimer(g_hwnd, 5); KillTimer(g_hwnd, 6); g_edit_layout = g_edit_layout == 2 ? 0 : g_edit_layout;
     if (cfg_bool("animations") && cfg_bool("anim_start_on")) {
         RECT cur; GetWindowRect(g_hwnd, &cur); const char *d = cfg_str("anim_start_dir"); if (!strcmp(d, "auto") || !d[0]) d = anim_edge_dir(cfg_str("position"));
         int base = start_a255();
@@ -711,13 +817,14 @@ static int edit_rects(const Geo *g, int *ids, RECT *rc) {
     if (g->has_pane) { ids[n] = E_SM_PANE; rc[n++] = g->pane; } if (g->has_list) { ids[n] = E_SM_LIST; rc[n++] = g->list; }
     if (g->user.right > g->user.left) { ids[n] = E_SM_USER; rc[n++] = g->user; } if (g->add.right > g->add.left) { ids[n] = E_SM_ADD; rc[n++] = g->add; } if (g->modeb.right > g->modeb.left) { ids[n] = E_SM_MODE; rc[n++] = g->modeb; }
     for (int k = 0; k < 2; k++) if (g->tx[k].right > g->tx[k].left) { ids[n] = E_SM_TX1 + k; rc[n++] = g->tx[k]; }
+    if (g->shufb.right > g->shufb.left) { ids[n] = E_SM_SHUFT; rc[n++] = g->shufb; } if (g->shufl.right > g->shufl.left) { ids[n] = E_SM_SHUFL; rc[n++] = g->shufl; }
     if (g->search.right > g->search.left) { ids[n] = E_SM_SEARCH; rc[n++] = g->search; } if (g->sw.right > g->sw.left && g->has_pane) { ids[n] = E_SM_SWITCH; rc[n++] = g->sw; }
     for (int i = 0; i < 6; i++) if (g->ri[i].right > g->ri[i].left) { ids[n] = RAIL_EL[i]; rc[n++] = g->ri[i]; }
     return n;
 }
 static int unpx_(int v) { double sc = cfg_num("scale"); if (sc <= 0) sc = 1.0; return (int)(v / sc); }
 static void edit_menu(int e) {
-    Geo g; geometry(&g); int ids[16]; RECT rc[16]; int n = edit_rects(&g, ids, rc); RECT cur = R(0, 0, 0, 0); for (int i = 0; i < n; i++) if (ids[i] == e) cur = rc[i];
+    Geo g; geometry(&g); int ids[24]; RECT rc[24]; int n = edit_rects(&g, ids, rc); RECT cur = R(0, 0, 0, 0); for (int i = 0; i < n; i++) if (ids[i] == e) cur = rc[i];
     Place p; el_get_place(e, &p); wchar_t t1[80], t2[80], t3[80], l[60]; w_from_utf8_buf(el_label(e), l, 60);
     _snwprintf(t1, 80, L"Hide: %ls", l); _snwprintf(t2, 80, L"Auto position: %ls", p.aut ? L"ON  (click to place freely)" : L"OFF (click to snap back)"); _snwprintf(t3, 80, L"Auto size: %ls", p.autosize ? L"ON  (click to set size)" : L"OFF (click for automatic)");
     const wchar_t *lab[7] = { t1, t2, t3, L"Reset this element", L"Auto-adapt ALL elements", L"Done editing" }; int id[7] = { 1, 2, 3, 4, 5, 6 }, fl[7] = { 0, 0, 0, 0, 0, 0 };
@@ -758,7 +865,8 @@ static LRESULT CALLBACK start_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         static HBRUSH br; static COLORREF last = (COLORREF)-1; if (last != th.input) { if (br) DeleteObject(br); br = CreateSolidBrush(th.input); last = th.input; } return (LRESULT)br; }
     case WM_COMMAND: if (LOWORD(w) == EDIT_ID && HIWORD(w) == EN_CHANGE) { wchar_t t[128]; GetWindowTextW(g_edit, t, 128); if (wcscmp(t, g_query)) { lstrcpynW(g_query, t, 128); build_rows(); invalidate(); bar_invalidate(); } } return 0;
     case WM_ACTIVATE: if (LOWORD(w) == WA_INACTIVE && g_start_visible && g_menu_depth == 0 && g_edit_layout != 2 && cfg_bool("start_autoclose") && !(editor_hwnd() && IsWindowVisible(editor_hwnd()))) { HWND nw = (HWND)l; if (nw != g_edit && nw != settings_hwnd()) start_close(); } return 0;
-    case WM_TIMER: if (w == 5 && g_start_visible) { g_shuffle_seed++; invalidate(); } return 0;
+    case WM_TIMER: if (w == 5 && g_start_visible) flip_round();
+        else if (w == 6) { flip_prune(); if (!g_start_visible || !g_nflip) KillTimer(h, 6); invalidate(); } return 0;
     case WM_MOUSEMOVE: {
         int x = (short)LOWORD(l), y = (short)HIWORD(l);
         if (g_tdrag) { g_tmx = x; g_tmy = y;
@@ -776,7 +884,7 @@ static LRESULT CALLBACK start_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: { int dl = (short)HIWORD(w); POINT pt = { (short)LOWORD(l), (short)HIWORD(l) }; ScreenToClient(h, &pt); Geo g; geometry(&g);
         int step = -dl / WHEEL_DELTA * px(60); if (g.has_pane && in_rect(&g.pane, pt.x, pt.y) && !(g.mode == LY_GRID && show_rows(&g))) g_tile_scroll += step; else g_scroll += step;
         tile_layout(&g); clamp_scroll(&g); invalidate(); return 0; }
-    case WM_LBUTTONDOWN: if (g_edit_layout == 2) { int x = (short)LOWORD(l), y = (short)HIWORD(l); Geo g; geometry(&g); tile_layout(&g); int ids[16]; RECT rc[16]; int n = edit_rects(&g, ids, rc), grip = -1;
+    case WM_LBUTTONDOWN: if (g_edit_layout == 2) { int x = (short)LOWORD(l), y = (short)HIWORD(l); Geo g; geometry(&g); tile_layout(&g); int ids[24]; RECT rc[24]; int n = edit_rects(&g, ids, rc), grip = -1;
             for (int i = 0; i < n; i++) if (x >= rc[i].right - px(12) && x <= rc[i].right && y >= rc[i].bottom - px(12) && y <= rc[i].bottom) grip = i;
             if (grip >= 0) { g_ed_el = ids[grip]; g_ed_mode = 2; g_ed_r = rc[grip]; g_ed_sx = x; g_ed_sy = y; el_get_place(g_ed_el, &g_ed_p); SetCapture(h); }
             else { int aux; wchar_t p[MAX_PATH]; int k = hit(x, y, &aux, p); int e = kind_element(k, aux); if (e >= 0) { g_ed_el = e; g_ed_mode = 1; g_ed_sx = x; g_ed_sy = y; el_get_place(e, &g_ed_p); SetCapture(h); } } }
@@ -812,7 +920,7 @@ static LRESULT CALLBACK start_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 static void ensure_window(void) {
     if (g_hwnd) return;
     WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = start_proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
-    g_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"WinShell Start", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL);
+    g_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"DeskMon Start", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL);
     g_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_hwnd, (HMENU)(INT_PTR)EDIT_ID, wc.hInstance, NULL);
     if (g_edit) { g_edit_old = (WNDPROC)SetWindowLongPtrW(g_edit, GWLP_WNDPROC, (LONG_PTR)edit_proc); SendMessageW(g_edit, WM_SETFONT, (WPARAM)g_font, TRUE); }
 }
@@ -832,7 +940,7 @@ void start_apply(void) {
 void start_toggle(void) {
     if (g_start_visible) { start_close(); return; }
     if (GetTickCount() - g_closed_at < 250) return;
-    ensure_window(); anim_cancel(g_hwnd); scan(); set_query(L""); g_grid_all = 0; build_rows(); g_tile_scroll = 0;
+    ensure_window(); anim_cancel(g_hwnd); scan(); set_query(L""); g_grid_all = 0; build_rows(); g_tile_scroll = 0; g_nflip = 0; g_ntov = 0;
     start_layer(); reshape(0);
     int x, y, W, H; position(&x, &y, &W, &H); RECT fin = R(x, y, x + W, y + H); g_start_visible = 1;
     if (cfg_bool("animations") && cfg_bool("anim_start_on")) {
@@ -869,11 +977,15 @@ int start_choose_app(HWND owner, wchar_t *out) {
     if (!n) return 0; POINT pt; GetCursorPos(&pt); int cmd = app_popup(owner, lab, ids, fl, n, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y); if (cmd < 1 || cmd > g_napps) return 0;
     lstrcpynW(out, g_apps[cmd - 1].path, MAX_PATH); (void)cmp_name; return 1;
 }
-void shuffle_list(void) {
-    if (!g_napps) scan(); srand(GetTickCount()); JNode *lc = cfg_node("list_colors"); if (!lc) return; json_free(lc->child); lc->child = NULL;
-    JNode *ls = cfg_node("list_sizes"); if (ls) { json_free(ls->child); ls->child = NULL; }
-    for (int i = 0; i < g_napps; i++) { char *u = utf8_from_w(g_apps[i].path); COLORREF c = c_hsv(rand() % 360, 0.5 + (rand() % 40) / 100.0, 0.6 + (rand() % 30) / 100.0); char hx[8]; snprintf(hx, 8, "#%02X%02X%02X", GetRValue(c), GetGValue(c), GetBValue(c)); json_put(lc, u, json_str(hx)); if (ls) json_put(ls, u, json_str(SIZE_MODES[rand_size_mode()])); free(u); }
-    cfg_set_int("list_row_h", 30 + rand() % 28); json_put(g_cfg, "list_view", json_str(rand() % 3 == 0 ? (rand() % 2 ? "tiles" : "grid3") : (rand() % 2 ? "list2" : "list")));
+void shuffle_list(void) {                                  /* works on the tiles view of the app list only and never changes the view mode */
+    if (strcmp(cfg_str("list_view"), "tiles") != 0) return;
+    if (!g_napps) scan(); srand(GetTickCount()); JNode *lc = cfg_node("list_tile_colors"), *ls = cfg_node("list_sizes");
+    if (lc) { json_free(lc->child); lc->child = NULL; } if (ls) { json_free(ls->child); ls->child = NULL; }
+    int rnd = cfg_bool("list_tile_random");                  /* random colours off: only the sizes are shuffled */
+    for (int i = 0; i < g_napps; i++) { char *u = utf8_from_w(g_apps[i].path);
+        if (lc && rnd) { COLORREF c = c_hsv(rand() % 360, 0.5 + (rand() % 40) / 100.0, 0.6 + (rand() % 30) / 100.0); char hx[8]; snprintf(hx, 8, "#%02X%02X%02X", GetRValue(c), GetGValue(c), GetBValue(c)); json_put(lc, u, json_str(hx)); }
+        if (ls) json_put(ls, u, json_str(SIZE_MODES[rand_size_mode()])); free(u); }
+    g_ntov = 0; g_nflip = 0;                                 /* forget the colours the flip animation had given */
 }
 
 /* move a pinned tile in front of another one (dst == NULL: to the end) */

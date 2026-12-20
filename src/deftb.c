@@ -1,5 +1,5 @@
 /* "Set as default taskbar": Winlator starts C:\windows\wfm.exe. The original is renamed to
- * wfm_original.exe, a shortcut to it is created (Start menu + app list), and WinShell is copied to wfm.exe. */
+ * wfm_original.exe, a shortcut to it is created (Start menu + app list), and DeskMon is copied to wfm.exe. */
 #include "app.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,8 +21,8 @@ static void windir(wchar_t *out) { DWORD n = GetEnvironmentVariableW(L"SystemRoo
 void deftb_set(HWND owner) {
     wchar_t self[MAX_PATH], wd[MAX_PATH], dst[MAX_PATH], orig[MAX_PATH]; GetModuleFileNameW(NULL, self, MAX_PATH); windir(wd);
     _snwprintf(dst, MAX_PATH, L"%ls\\wfm.exe", wd); _snwprintf(orig, MAX_PATH, L"%ls\\wfm_original.exe", wd);
-    if (!_wcsicmp(self, dst)) { MessageBoxW(owner, L"WinShell is already running as the default taskbar (C:\\windows\\wfm.exe).", L"Default taskbar", MB_OKCANCEL | MB_TOPMOST); return; }
-    if (!app_confirm(owner, L"Set as default taskbar", L"The original C:\\windows\\wfm.exe will be renamed to wfm_original.exe, a shortcut to it will be created, and WinShell will be copied to C:\\windows\\wfm.exe. Continue?")) return;
+    if (!_wcsicmp(self, dst)) { MessageBoxW(owner, L"DeskMon is already running as the default taskbar (C:\\windows\\wfm.exe).", L"Default taskbar", MB_OKCANCEL | MB_TOPMOST); return; }
+    if (!app_confirm(owner, L"Set as default taskbar", L"The original C:\\windows\\wfm.exe will be renamed to wfm_original.exe, a shortcut to it will be created, and DeskMon will be copied to C:\\windows\\wfm.exe. Continue?")) return;
     if (path_exists(dst)) {
         if (path_exists(orig)) for (int i = 2; i < 50; i++) { _snwprintf(orig, MAX_PATH, L"%ls\\wfm_original_%d.exe", wd, i); if (!path_exists(orig)) break; }
         if (!MoveFileW(dst, orig)) { MessageBoxW(owner, L"Could not rename the original wfm.exe (is it running?).", L"Default taskbar", MB_ICONERROR); return; }
@@ -31,8 +31,8 @@ void deftb_set(HWND owner) {
         _snwprintf(lnk, MAX_PATH, L"%ls\\Microsoft\\Windows\\Start Menu\\Programs\\Winlator File Manager (original).lnk", base);
         if (write_lnk(lnk, orig)) { char *u = utf8_from_w(lnk); JNode *a = cfg_node("start_apps"); if (a && !cfg_list_has("start_apps", u)) json_push(a, json_str(u)); free(u); app_save(); }
     }
-    if (!CopyFileW(self, dst, FALSE)) { MessageBoxW(owner, L"Could not copy WinShell to C:\\windows\\wfm.exe.", L"Default taskbar", MB_ICONERROR); return; }
-    MessageBoxW(owner, L"Done. WinShell will start as the taskbar next time. The original is available in the Start list as \"Winlator File Manager (original)\".", L"Default taskbar", MB_OKCANCEL | MB_TOPMOST);
+    if (!CopyFileW(self, dst, FALSE)) { MessageBoxW(owner, L"Could not copy DeskMon to C:\\windows\\wfm.exe.", L"Default taskbar", MB_ICONERROR); return; }
+    MessageBoxW(owner, L"Done. DeskMon will start as the taskbar next time. The original is available in the Start list as \"Winlator File Manager (original)\".", L"Default taskbar", MB_OKCANCEL | MB_TOPMOST);
 }
 void deftb_restore(HWND owner) {
     wchar_t wd[MAX_PATH], dst[MAX_PATH], orig[MAX_PATH]; windir(wd); _snwprintf(dst, MAX_PATH, L"%ls\\wfm.exe", wd); _snwprintf(orig, MAX_PATH, L"%ls\\wfm_original.exe", wd);

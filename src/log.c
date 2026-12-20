@@ -10,7 +10,7 @@ static wchar_t g_log_path[MAX_PATH];
 
 const char *build_info(void) {
     static char b[200];
-    snprintf(b, sizeof b, "WinShell build %s %s, %s", __DATE__, __TIME__, sizeof(void *) == 8 ? "64-bit" : "32-bit");
+    snprintf(b, sizeof b, "DeskMon build %s %s, %s", __DATE__, __TIME__, sizeof(void *) == 8 ? "64-bit" : "32-bit");
     return b;
 }
 void log_path(wchar_t *out) { lstrcpynW(out, g_log_path, MAX_PATH); }

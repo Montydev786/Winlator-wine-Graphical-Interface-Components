@@ -13,7 +13,8 @@ static const struct { const char *id, *label; } EL[E_COUNT] = {
     { "sm_programs", "Start: programs" }, { "sm_system", "Start: system" }, { "sm_collapse", "Start: collapse list" },
     { "sm_switch", "Start: tiles / links switch" }, { "sm_tiles", "Start: pinned tiles" },
     { "sm_list", "Start: app list window" }, { "sm_pane", "Start: pinned tiles window" },
-    { "sm_mode", "Start: desktop / normal mode button" }, { "sm_tx1", "Start: text 1" }, { "sm_tx2", "Start: text 2" },
+    { "sm_mode", "Start: desktop / normal mode button" }, { "sm_shuft", "Start: shuffle button for the pinned tiles" }, { "sm_shufl", "Start: shuffle button for the app list (tiles view only)" },
+    { "sm_tx1", "Start: text 1" }, { "sm_tx2", "Start: text 2" },
 };
 const char *el_id(int e) { return EL[e].id; }
 const char *el_label(int e) { return EL[e].label; }

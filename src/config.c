@@ -61,6 +61,8 @@ static const Def DEFAULTS[] = {
     B("start_search_in_bar",0), S("start_bg_image",""), I("start_opacity",100),
     B("start_show_recent",1), B("start_show_most_used",1), B("start_programs_mode",0),
     S("tile_color_mode","multi"), O("tile_sizes"), O("tile_colors"), B("tile_shuffle",0), I("tile_shuffle_seconds",8),
+    I("tile_flip_pct",50), S("tile_flip_style","card"), I("tile_flip_ms",800), B("list_tile_random",1), S("list_tile_color",""), O("list_tile_colors"),
+    B("fm_use",1), S("fm_path",""),
     O("app_usage"), A("app_recent",""), A("start_apps",""),
     A("start_pins","explorer.exe|control.exe|cmd.exe|taskmgr.exe|regedit.exe|notepad.exe"),
     A("pane_items","documents|pictures|music|computer|controlpanel|run"),

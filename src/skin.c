@@ -52,7 +52,7 @@ static const SkinTh *cur_theme(void) {
 typedef struct {
     HWND target, ov; DWORD orig_style; int style_changed; int hover, down; DWORD click_t; int click_btn;
     HICON ic; wchar_t exe[MAX_PATH]; DWORD ic_t; int was_iconic; int autopin; int pin2, orig_top, ap_cnt, drag_max; POINT dm_start;
-    RECT last; wchar_t title[128]; int active, was_zoomed, shaded, drag; POINT drag_start; RECT drag_rect; RECT saved; int snap;
+    RECT last; wchar_t title[128]; int active, was_zoomed, shaded, drag; POINT drag_start; RECT drag_rect; RECT saved; int snap; int zf;   /* zf: THICKFRAME taken off while the window is maximised */
 } Skin;
 void winalpha_tick(void); void winalpha_restore(void);
 static Skin g_sk[MAX_SK]; static int g_nsk; static int g_tick, g_settle; static HWINEVENTHOOK g_hook1, g_hook2, g_hook3; static int g_inited;
@@ -76,7 +76,7 @@ static int eligible(HWND h) {
     if ((st & WS_CAPTION) != WS_CAPTION && !find_skin(h)) return 0;
     if (ex & WS_EX_TOOLWINDOW) return 0;
     wchar_t cls[96]; GetClassNameW(h, cls, 96);
-    if (!wcsncmp(cls, L"WinShell", 8) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"#32769") || !wcscmp(cls, L"#32768")) return 0;
+    if (is_own_class(cls) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"#32769") || !wcscmp(cls, L"#32768")) return 0;
     RECT r; GetWindowRect(h, &r); if (r.right - r.left < 120 || r.bottom - r.top < 50) return 0;
     if (GetWindowTextLengthW(h) == 0) return 0;
     DWORD pid = 0; GetWindowThreadProcessId(h, &pid); if (pid == GetCurrentProcessId()) return 0;
@@ -135,14 +135,41 @@ static void apply_native(Skin *s) {
     SetWindowPos(s->target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 static void restore_native(Skin *s) {
-    if (!s->style_changed || !IsWindow(s->target)) { s->style_changed = 0; return; }
-    SetWindowLongPtrW(s->target, GWL_STYLE, (LONG_PTR)s->orig_style); s->style_changed = 0;
+    if (!s->style_changed || !IsWindow(s->target)) { s->style_changed = 0; s->zf = 0; return; }
+    SetWindowLongPtrW(s->target, GWL_STYLE, (LONG_PTR)s->orig_style); s->style_changed = 0; s->zf = 0;
     SetWindowPos(s->target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
-static void keep_inside(Skin *s) {                       /* hide-native mode: the bar needs room above the window */
-    if (!s->style_changed) return; RECT wr, wk = work_rect(); GetWindowRect(s->target, &wr); int h = cap_h_custom();
-    if (IsZoomed(s->target)) { if (wr.top < wk.top + h) SetWindowPos(s->target, NULL, wk.left, wk.top + h, wk.right - wk.left, wk.bottom - wk.top - h, SWP_NOACTIVATE | SWP_NOZORDER); }
-    else if (wr.top < wk.top + h) SetWindowPos(s->target, NULL, wr.left, wk.top + h, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+/* Rectangle a maximised window gets while Wine's own title bar is removed: the whole work area (or the whole screen when the reveal bar
+ * hides the taskbar), minus the room the custom bar needs above it. The window therefore stops at the taskbar edge and never goes under it. */
+int skin_max_rect(HWND h, RECT *out) {
+    Skin *s = find_skin(h); if (!s || !s->style_changed || !hide_native()) return 0;
+    RECT a; if (cfg_bool("reveal_auto")) { int sw, sh; screen_size(&sw, &sh); a = (RECT){ 0, 0, sw, sh }; } else a = work_rect();
+    a.top += cap_h_custom(); if (a.bottom - a.top < 60) a.bottom = a.top + 60; *out = a; return 1;
+}
+/* A maximised window without Wine's caption still has a sizing frame; take it off while maximised so the window fills the rectangle exactly. */
+static void zoom_frame(Skin *s, int zoomed) {
+    LONG_PTR st = GetWindowLongPtrW(s->target, GWL_STYLE);
+    if (zoomed && !s->zf && (st & WS_THICKFRAME)) { SetWindowLongPtrW(s->target, GWL_STYLE, st & ~(LONG_PTR)WS_THICKFRAME); s->zf = 1; SetWindowPos(s->target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
+    else if (!zoomed && s->zf) { SetWindowLongPtrW(s->target, GWL_STYLE, st | WS_THICKFRAME); s->zf = 0; SetWindowPos(s->target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
+}
+static void keep_inside(Skin *s) {                       /* hide-native mode: the bar needs room above the window; maximised windows stop at the taskbar */
+    if (!s->style_changed || s->drag || s->drag_max) return;                  /* never fight the user's own drag (that was the flicker at the top edge) */
+    RECT wr, wk = work_rect(); int h = cap_h_custom();
+    if (IsZoomed(s->target)) { RECT want; zoom_frame(s, 1); GetWindowRect(s->target, &wr);
+        if (skin_max_rect(s->target, &want) && (wr.left != want.left || wr.top != want.top || wr.right != want.right || wr.bottom != want.bottom))
+            SetWindowPos(s->target, NULL, want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOACTIVATE | SWP_NOZORDER); }
+    else { zoom_frame(s, 0); GetWindowRect(s->target, &wr); if (wr.top < wk.top + h) SetWindowPos(s->target, NULL, wr.left, wk.top + h, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE); }
+}
+/* move window and bar in ONE call so they never show a frame apart; in hide-native mode the window may not go above the room the bar needs */
+static void move_pair(Skin *s, int nx, int ny) {
+    RECT wr, b; if (!GetWindowRect(s->target, &wr) || !bar_rect_for(s, &b)) return;
+    if (hide_native() && s->style_changed) { RECT wk = work_rect(); int minY = wk.top + cap_h_custom(); if (ny < minY) ny = minY; }
+    int dx = nx - wr.left, dy = ny - wr.top; if (!dx && !dy) return;
+    HDWP hd = BeginDeferWindowPos(2);
+    if (hd) hd = DeferWindowPos(hd, s->target, NULL, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (hd) hd = DeferWindowPos(hd, s->ov, NULL, b.left + dx, b.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (hd) EndDeferWindowPos(hd); else { SetWindowPos(s->target, NULL, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); SetWindowPos(s->ov, NULL, b.left + dx, b.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+    OffsetRect(&b, dx, dy); s->last = b;
 }
 
 static LRESULT CALLBACK skin_proc(HWND h, UINT m, WPARAM w, LPARAM l);
@@ -283,12 +310,11 @@ static LRESULT CALLBACK skin_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (s->drag_max) {                                           /* dragging a maximised window's bar restores it under the pointer */
             POINT pt; GetCursorPos(&pt);
             if (labs(pt.x - s->dm_start.x) + labs(pt.y - s->dm_start.y) > px(8)) { RECT mr; GetWindowRect(s->target, &mr); double fx = (double)(pt.x - mr.left) / (double)(mr.right - mr.left > 0 ? mr.right - mr.left : 1);
-                ShowWindow(s->target, SW_RESTORE); RECT nr; GetWindowRect(s->target, &nr); int nw = nr.right - nr.left;
-                SetWindowPos(s->target, NULL, pt.x - (int)(nw * fx), pt.y - px(12), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); GetWindowRect(s->target, &s->drag_rect); s->drag_start = pt; s->drag = 1; s->drag_max = 0; }
+                ShowWindow(s->target, SW_RESTORE); zoom_frame(s, 0); RECT nr; GetWindowRect(s->target, &nr); int nw = nr.right - nr.left; s->last = (RECT){ 0, 0, 0, 0 };
+                s->drag = 1; s->drag_max = 0; move_pair(s, pt.x - (int)(nw * fx), pt.y - px(12)); GetWindowRect(s->target, &s->drag_rect); s->drag_start = pt; }
             return 0; }
         if (s->drag) { POINT pt; GetCursorPos(&pt); int nx = s->drag_rect.left + pt.x - s->drag_start.x, ny = s->drag_rect.top + pt.y - s->drag_start.y;
-            SetWindowPos(s->target, NULL, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            RECT b; if (bar_rect_for(s, &b)) { s->last = b; SetWindowPos(h, NULL, b.left, b.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } return 0; }
+            move_pair(s, nx, ny); return 0; }
         int b = btn_at(s, x, y, rc.right, rc.bottom); if (b != s->hover) { s->hover = b; InvalidateRect(h, NULL, FALSE); }
         TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); return 0; }
     case WM_MOUSELEAVE: if (s) { s->hover = B_NONE; InvalidateRect(h, NULL, FALSE); } return 0;
@@ -333,7 +359,7 @@ static struct { HWND h; int added; } g_wa[MAX_WA]; static int g_nwa;
 static BOOL CALLBACK wa_cb(HWND h, LPARAM lp) {
     int a = (int)lp; if (!IsWindowVisible(h) || IsIconic(h)) return TRUE; LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE), st = GetWindowLongPtrW(h, GWL_STYLE);
     if ((ex & WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER) || !((st & WS_CAPTION) == WS_CAPTION || (st & WS_THICKFRAME))) return TRUE;
-    wchar_t cls[64]; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"WinShell", 8) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"Shell_TrayWnd")) return TRUE;
+    wchar_t cls[64]; GetClassNameW(h, cls, 64); if (is_own_class(cls) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"Shell_TrayWnd")) return TRUE;
     DWORD pid = 0; GetWindowThreadProcessId(h, &pid); if (pid == GetCurrentProcessId()) return TRUE;
     int i; for (i = 0; i < g_nwa; i++) if (g_wa[i].h == h) break;
     if (i == g_nwa) { if (ex & WS_EX_LAYERED) return TRUE; if (g_nwa >= MAX_WA) return TRUE; g_wa[g_nwa].h = h; g_wa[g_nwa++].added = 1; SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED); }

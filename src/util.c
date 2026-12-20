@@ -174,7 +174,7 @@ void exe_for(const wchar_t *path, wchar_t *out, int n) {
 void display_name(const wchar_t *path, wchar_t *out, int n) {
     if (!wcscmp(path, L"::thispc")) { lstrcpynW(out, L"This PC", n); return; }
     if (!wcsncmp(path, L"winshell:", 9)) {
-        const wchar_t *k = path + 9; const wchar_t *nm = !wcsncmp(k, L"settings", 8) ? L"WinShell Settings" : (!wcscmp(k, L"game") ? L"Game mode" : (!wcscmp(k, L"desktop") ? L"Desktop / normal mode" : (!wcscmp(k, L"layout") ? L"Layout editor" : L"WinShell")));
+        const wchar_t *k = path + 9; const wchar_t *nm = !wcsncmp(k, L"settings", 8) ? L"DeskMon Settings" : (!wcscmp(k, L"game") ? L"Game mode" : (!wcscmp(k, L"desktop") ? L"Desktop / normal mode" : (!wcscmp(k, L"layout") ? L"Layout editor" : L"WinShell")));
         lstrcpynW(out, nm, n); return;
     }
     if (!wcsncmp(path, L"fake:", 5)) { JNode *f = fake_app(path); JNode *v = f ? json_get(f, "name") : NULL; w_from_utf8_buf(v && v->s && v->s[0] ? v->s : "App", out, n); return; }

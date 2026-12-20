@@ -18,7 +18,7 @@ static void ensure(void) {
 }
 int anim_busy(HWND h) { for (int i = 0; i < MAX_ANIM; i++) if (g_a[i].on && g_a[i].h == h) return 1; return 0; }
 
-static int is_ours(HWND h) { wchar_t c[48]; GetClassNameW(h, c, 48); return !wcsncmp(c, L"WinShell", 8); }
+static int is_ours(HWND h) { wchar_t c[48]; GetClassNameW(h, c, 48); return is_own_class(c); }
 static void layered(Anim *a) {
     LONG_PTR ex = GetWindowLongPtrW(a->h, GWL_EXSTYLE);
     if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(a->h, GWL_EXSTYLE, ex | WS_EX_LAYERED); a->added = !is_ours(a->h); }
@@ -177,11 +177,14 @@ static RECT bar_slot(HWND h) { RECT tb; if (!bar_entry_rect(h, &tb)) tb = bar_re
 
 static HWND g_fs_h; static DWORD g_fs_until;
 void anim_fs_tick(void) {
-    if (!g_fs_h) return; if (!IsWindow(g_fs_h) || !IsZoomed(g_fs_h) || (int)(GetTickCount() - g_fs_until) > 0 || !cfg_bool("reveal_auto")) { g_fs_h = NULL; return; }
-    RECT r; int sw, sh; screen_size(&sw, &sh); if (GetWindowRect(g_fs_h, &r) && (r.left != 0 || r.top != 0 || r.right - r.left != sw || r.bottom - r.top != sh)) SetWindowPos(g_fs_h, NULL, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!g_fs_h) return; if (!IsWindow(g_fs_h) || !IsZoomed(g_fs_h) || (int)(GetTickCount() - g_fs_until) > 0) { g_fs_h = NULL; return; }
+    RECT r, want; int sw, sh; screen_size(&sw, &sh); if (!skin_max_rect(g_fs_h, &want)) want = (RECT){ 0, 0, sw, sh };
+    if (GetWindowRect(g_fs_h, &r) && !EqualRect(&r, &want)) SetWindowPos(g_fs_h, NULL, want.left, want.top, want.right - want.left, want.bottom - want.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 static void do_maximize(HWND h) {
-    ShowWindow(h, SW_MAXIMIZE); if (cfg_bool("reveal_auto")) { g_fs_h = h; g_fs_until = GetTickCount() + 1500; }
+    RECT sr; ShowWindow(h, SW_MAXIMIZE);
+    if (skin_max_rect(h, &sr)) { g_fs_h = h; g_fs_until = GetTickCount() + 1500; SetWindowPos(h, NULL, sr.left, sr.top, sr.right - sr.left, sr.bottom - sr.top, SWP_NOZORDER | SWP_NOACTIVATE); return; }     /* custom title bar replaces Wine's: stop at the taskbar */
+    if (cfg_bool("reveal_auto")) { g_fs_h = h; g_fs_until = GetTickCount() + 1500; }
     if (cfg_bool("reveal_auto")) { int sw, sh; screen_size(&sw, &sh); SetWindowPos(h, NULL, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE); }       /* reveal bar on: maximise covers the whole screen */
 }
 void anim_minimize(HWND h) {
@@ -195,6 +198,7 @@ void anim_minimize(HWND h) {
 void anim_maximize(HWND h) {
     RECT r, wk = work_rect(); int ms, bw, bh; const char *e;
     if (cfg_bool("reveal_auto")) { int sw_, sh_; screen_size(&sw_, &sh_); wk.left = wk.top = 0; wk.right = sw_; wk.bottom = sh_; }
+    { RECT sr; if (skin_max_rect(h, &sr)) wk = sr; }
     if (!ghost_cfg(K_MAX, &ms, &e) || !usable(h, &r) || IsZoomed(h)) { do_maximize(h); return; }
     HBITMAP b = capture_win(h, &bw, &bh); if (!b) { do_maximize(h); return; }
     gc_put(h, b, bw, bh); int fade = !strcmp(e, "fade");

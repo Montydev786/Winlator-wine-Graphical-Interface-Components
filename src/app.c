@@ -11,8 +11,43 @@ void app_save(void) { cfg_save(); g_mtime = cfg_mtime(); }
 
 void app_toggle_desktop(void) { cfg_set_bool("full_desktop", !cfg_bool("full_desktop")); app_save(); app_apply_all(); }
 
+/* ---- FileAngel is the default file manager: explorer.exe and folders are opened in it ---- */
+static int file_ok(const wchar_t *p) { return p && p[0] && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
+static int reg_fm(HKEY root, wchar_t *out, int n) {
+    HKEY k; if (RegOpenKeyExW(root, L"SOFTWARE\\DeskMon", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    DWORD sz = (DWORD)n * sizeof(wchar_t), ty = 0; int ok = RegQueryValueExW(k, L"FileManager", NULL, &ty, (BYTE *)out, &sz) == ERROR_SUCCESS && ty == REG_SZ && file_ok(out); RegCloseKey(k); return ok;
+}
+int fm_exe(wchar_t *out, int n) {
+    wchar_t t[MAX_PATH], d[MAX_PATH]; out[0] = 0;
+    w_from_utf8_buf(cfg_str("fm_path"), t, MAX_PATH); if (file_ok(t)) { lstrcpynW(out, t, n); return 1; }
+    if (reg_fm(HKEY_LOCAL_MACHINE, t, MAX_PATH) || reg_fm(HKEY_CURRENT_USER, t, MAX_PATH)) { lstrcpynW(out, t, n); return 1; }
+    GetModuleFileNameW(NULL, d, MAX_PATH); wchar_t *sl = wcsrchr(d, L'\\'); if (sl) *sl = 0;
+    const wchar_t *fmt[] = { L"%ls\\FileAngel\\FileAngel.exe", L"%ls\\FileAngel.exe", L"%ls\\..\\FileAngel\\FileAngel.exe" };
+    for (int i = 0; i < 3; i++) { _snwprintf(t, MAX_PATH, fmt[i], d); if (file_ok(t)) { lstrcpynW(out, t, n); return 1; } }
+    return 0;
+}
+int fm_wants(const wchar_t *target) {
+    if (!target || !target[0] || !cfg_bool("fm_use")) return 0;
+    const wchar_t *b = wcsrchr(target, L'\\'); b = b ? b + 1 : target; if (!_wcsicmp(b, L"explorer.exe") || !_wcsicmp(b, L"explorer")) return 1;
+    return path_isdir(target);
+}
+static void unquote(const wchar_t *s, wchar_t *o, int n) { while (*s == L' ') s++; if (*s == L'"') s++; lstrcpynW(o, s, n); int l = lstrlenW(o); while (l && (o[l - 1] == L'"' || o[l - 1] == L' ')) o[--l] = 0; }
+static int fm_launch(const wchar_t *target, const wchar_t *params) {
+    wchar_t fm[MAX_PATH], path[MAX_PATH] = L"", arg[MAX_PATH + 16]; if (!fm_exe(fm, MAX_PATH)) return 0;
+    if (path_isdir(target)) lstrcpynW(path, target, MAX_PATH);
+    else if (params && params[0]) { const wchar_t *p = params; while (*p == L' ') p++;
+        if (!_wcsnicmp(p, L"/e,", 3) || !_wcsnicmp(p, L"/n,", 3) || !_wcsnicmp(p, L"/root,", 6)) p += (p[1] == L'r' ? 6 : 3);
+        if (!_wcsnicmp(p, L"/select,", 8)) { unquote(p + 8, path, MAX_PATH); wchar_t *sl = wcsrchr(path, L'\\'); if (sl && sl > path + 2) *sl = 0; else if (sl) sl[1] = 0; }   /* show the folder the file is in */
+        else if (p[0] == L':' && p[1] == L':') lstrcpyW(path, L"::pc");                                                                                                              /* Computer */
+        else unquote(p, path, MAX_PATH); }
+    if (path[0]) _snwprintf(arg, MAX_PATH + 16, L"--open \"%ls\"", path); else arg[0] = 0;
+    return (INT_PTR)ShellExecuteW(NULL, L"open", fm, arg, NULL, SW_SHOWNORMAL) > 32;
+}
+void fm_open(const wchar_t *path) { if (!fm_launch(L"explorer.exe", path)) ShellExecuteW(NULL, L"open", L"explorer.exe", path, NULL, SW_SHOWNORMAL); }
+
 void app_run(const wchar_t *target, const wchar_t *params, int show) {
     if (!target || !target[0]) return;
+    if (fm_wants(target) && fm_launch(target, params)) return;
     if (!wcsncmp(target, L"winshell:", 9)) {                       /* built-in "apps" */
         const wchar_t *k = target + 9;
         if (!wcsncmp(k, L"settings", 8)) { if (k[8] == L':') { char *u = utf8_from_w(k + 9); settings_open_page(u); free(u); } else settings_open(-1); }

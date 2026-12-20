@@ -1,4 +1,4 @@
-/* WinShell settings window: themed, Windows 10 style, declarative pages. */
+/* DeskMon settings window: themed, Windows 10 style, declarative pages. */
 #include "app.h"
 #include <commdlg.h>
 #include <stdio.h>
@@ -121,7 +121,7 @@ static void build_layout_editor(void) {
 static void build_start_elems(void) {
     add(D_BUTTON, "", "Open the layout editor window for the Start panel", A_EDIT_START, 0, NULL);
     add(D_BUTTON, "", "Fix glitchy / stacked elements (auto adjust the taskbar, Start panel and desktop)", A_FIX_LAYOUT, 0, NULL);
-    build_elems(E_SM_USER, E_SM_MODE, "Start panel elements and windows: on / off, icon image, colour. In edit mode drag to move, drag the corner square to resize, right-click for Auto position / Auto size.");
+    build_elems(E_SM_USER, E_SM_SHUFL, "Start panel elements and windows: on / off, icon image, colour. The two shuffle buttons (pinned tiles, and app list in the tiles view) have their own icon here: choose your own image for each one. In edit mode drag to move, drag the corner square to resize, right-click for Auto position / Auto size.");
 }
 static void build_pane(void) {
     add(D_INFO, "", "Links shown in the right pane (Windows 7 / Zorin style). Use the switch to show or hide, arrows to reorder, then icon and colour.", 0, 0, NULL);
@@ -171,7 +171,7 @@ static void build_startbtn(void) {
     add(D_INFO, "", "Pick any .png / .ico / .jpg image below. Use the colour box to recolour it, the switch to hide the button.", 0, 0, NULL); add(D_ELEM, el_id(E_START), el_label(E_START), E_START, 0, NULL);
 }
 static void build_desktop(void) {
-    static const Def d[] = { B_("full_desktop", "Full desktop mode (WinShell draws the desktop)"), P_("wallpaper", "Wallpaper image", "img"),
+    static const Def d[] = { B_("full_desktop", "Full desktop mode (DeskMon draws the desktop)"), P_("wallpaper", "Wallpaper image", "img"),
         C_("wallpaper_mode", "Wallpaper mode", "fill=Fill|fit=Fit|stretch=Stretch|center=Center|tile=Tile"), K_("desktop_color", "Background colour"),
         B_("desktop_lock", "Lock all shortcuts (no moving or resizing)"), B_("desktop_grid", "Snap to grid"), S_("grid_size", "Grid / default item size (px)", 48, 200), S_("desktop_icon_size", "Desktop shortcut icon size (px, 0 = automatic from the screen size)", 0, 128), B_("desktop_labels", "Show names under icons"), B_("analog_seconds", "Analog clock: show the second hand"), S_("widget_alpha", "Widget / tile visibility % (0 = invisible)", 0, 100), K_("widget_text_color", "Widget text colour (empty = white)"),
         H_("Shortcuts sync"), B_("sync_desktop_to_start", "Wine / desktop shortcuts automatically appear in the Start app list and tiles"), B_("sync_start_to_desktop", "Start apps and tiles automatically appear on the desktop"),
@@ -182,7 +182,7 @@ static void build_desktop(void) {
 }
 static const char *BUILTIN_APPS[] = { "winshell:settings", "winshell:desktop", "winshell:layout" };
 static void build_fake(void) {
-    add(D_INFO, "", "Fake apps are icon-only launchers: pick an image, give it a name, and optionally a program or action it opens. WinShell's own Settings, desktop switch and layout editor are available as apps too. Add any of them to the Start list, tiles, taskbar, desktop or tray.", 0, 0, NULL);
+    add(D_INFO, "", "Fake apps are icon-only launchers: pick an image, give it a name, and optionally a program or action it opens. DeskMon's own Settings, desktop switch and layout editor are available as apps too. Add any of them to the Start list, tiles, taskbar, desktop or tray.", 0, 0, NULL);
     add(D_BUTTON, "", "Add a fake app from an image...", A_FAKE_ADD, 0, NULL);
     JNode *a = cfg_node("fake_apps"); int i = 0;
     for (JNode *c = a ? a->child : NULL; c; c = c->next, i++) { char k[64]; JNode *nm = json_get(c, "name"); add(D_HEAD, "", nm && nm->s ? nm->s : "App", 0, 0, NULL);
@@ -191,7 +191,7 @@ static void build_fake(void) {
         add(D_BUTTON, "", "Add to Start list and tiles", A_FAKE_BASE + i * 10, 0, NULL); add(D_BUTTON, "", "Add to taskbar", A_FAKE_BASE + i * 10 + 1, 0, NULL); add(D_BUTTON, "", "Add to desktop", A_FAKE_BASE + i * 10 + 2, 0, NULL);
         add(D_BUTTON, "", "Add to tray", A_FAKE_BASE + i * 10 + 3, 0, NULL); add(D_BUTTON, "", "Remove this fake app", A_FAKE_BASE + i * 10 + 4, 0, NULL);
         add(D_BUTTON, "", "Move up", A_FAKE_BASE + i * 10 + 5, 0, NULL); add(D_BUTTON, "", "Move down", A_FAKE_BASE + i * 10 + 6, 0, NULL); }
-    add(D_HEAD, "", "Built-in WinShell apps", 0, 0, NULL);
+    add(D_HEAD, "", "Built-in DeskMon apps", 0, 0, NULL);
     for (int b = 0; b < 3; b++) { wchar_t w[MAX_PATH], nm[128]; w_from_utf8_buf(BUILTIN_APPS[b], w, MAX_PATH); display_name(w, nm, 128); char *n8 = utf8_from_w(nm); add(D_INFO, "", n8, 0, 0, NULL); free(n8);
         add(D_BUTTON, "", "Add to Start list and tiles", A_BUILTIN_BASE + b * 10, 0, NULL); add(D_BUTTON, "", "Add to taskbar", A_BUILTIN_BASE + b * 10 + 1, 0, NULL); add(D_BUTTON, "", "Add to desktop", A_BUILTIN_BASE + b * 10 + 2, 0, NULL); add(D_BUTTON, "", "Add to tray", A_BUILTIN_BASE + b * 10 + 3, 0, NULL); }
 }
@@ -217,7 +217,7 @@ static void build_barbtns(void) {
         snprintf(key, 80, "texts.%s.color", id); add(D_COLOR, key, "Colour (empty = theme)", 0, 0, NULL); }
 }
 static void build_autostart(void) {
-    add(D_INFO, "", "These programs start automatically when WinShell starts. Remove a row to turn that program off.", 0, 0, NULL);
+    add(D_INFO, "", "These programs start automatically when DeskMon starts. Remove a row to turn that program off.", 0, 0, NULL);
     add_list("autostart_apps", "Add a program that starts with WinShell...", "exe");
 }
 static void build_pinned(void) { add_list("pinned", "Add a program to the taskbar...", "exe"); }
@@ -288,16 +288,17 @@ static const Def D_START[] = {
   K_("vbar_color", "Power column colour (empty = theme)"),
   H_("Opening and closing position (distance from the taskbar)"), S_("start_gap_up", "Panel opening upward (bar at the bottom)", 0, 400), S_("start_gap_down", "Panel opening downward (bar at the top)", 0, 400),
   S_("start_gap_right", "Panel opening to the right (bar on the left)", 0, 400), S_("start_gap_left", "Panel opening to the left (bar on the right)", 0, 400), S_("start_slide_dist", "Slide distance when opening / closing (px)", 0, 400),
-  B_("start_attach", "Attach the Start panel to the screen and taskbar edge, no gap (not used when the taskbar is centred)"),
-  P_("shuf_icon_tiles", "Shuffle button for the tiles: your own icon (empty = dice)", "img"), P_("shuf_icon_list", "Shuffle button for the app list: your own icon (empty = dice). Only shown in the tiles view", "img") };
+  B_("start_attach", "Attach the Start panel to the screen and taskbar edge, no gap (not used when the taskbar is centred)") };
 static const Def D_SIZES[] = {
   S_("tile_lv20", "Tile size (1-20; the old level 8 is now 16)", 1, 20), S_("tile_w_adj", "Tile width %", 50, 200), S_("tile_h_adj", "Tile height %", 50, 200),
   S_("list_w", "App list width (px)", 160, 520), S_("list_row_h", "App list row height (px)", 24, 72), S_("rail_w", "Power column width (px)", 32, 96),
   S_("avatar_size", "Profile picture size (px)", 20, 96), S_("search_h", "Start search box height (px)", 22, 56), S_("pane_w", "Right pane width (px)", 140, 400),
   H_("Whole Start panel (0 = automatic)"), S_("start_width", "Width (px)", 0, 1800), S_("start_height", "Height (px)", 0, 1400), S_("start_off_x", "Move left / right (px)", -800, 800), S_("start_off_y", "Move up / down (px)", -800, 800),
   H_("Windows inside the panel (0 = automatic)"), S_("tiles_w", "Pinned tiles window width (px)", 0, 900), S_("tiles_h", "Pinned tiles window height (px)", 0, 1200), S_("list_h", "App list window height (px)", 0, 1200), S_("rail_h", "Power column length %", 20, 100) };
-static const Def D_TILES[] = { C_("tile_color_mode", "Tile colours", "multi|accent|icon|custom"), B_("tile_shuffle", "Shuffle tiles automatically"), S_("tile_shuffle_seconds", "Shuffle every (s)", 3, 30),
-  X_(A_SHUFFLE_TILES, "Random: shuffle sizes and colours of pinned tiles now"), X_(A_LIST_SHUFFLE, "Random: sizes and colours of the app list") };
+static const Def D_TILES[] = { C_("tile_color_mode", "Tile colours", "multi|accent|icon|custom"), B_("tile_shuffle", "Shuffle tiles automatically: tiles flip to a new colour (pinned tiles, and the app list in the tiles view)"), S_("tile_shuffle_seconds", "Shuffle every (s)", 3, 30),
+  S_("tile_flip_pct", "Share of the tiles that flip each time (%)", 1, 100), C_("tile_flip_style", "Flip style", "card=Card flip|cube=Cube rotate|mix=Both, random per tile|none=No animation (colours just change)"), S_("tile_flip_ms", "Flip duration (ms)", 250, 2000),
+  H_("App list in the tiles view"), B_("list_tile_random", "Random background colour for each app tile (off = one plain colour)"), K_("list_tile_color", "Plain tile colour when random is off (empty = accent)"),
+  X_(A_SHUFFLE_TILES, "Random: shuffle sizes and colours of pinned tiles now"), X_(A_LIST_SHUFFLE, "Random: sizes and colours of the app list (tiles view only, the view mode is never changed)") };
 static const Def D_PROFILE[] = { C_("avatar_shape", "Picture shape", "circle|rounded|square"), S_("avatar_size", "Picture size (px)", 20, 120), S_("avatar_border", "Border thickness (0 = none)", 0, 14), K_("avatar_border_color", "Border colour (empty = text colour)"),
   T_("user_name", "Name"), P_("user_photo", "Picture", "img"), T_("user_font", "Name font (empty = default)"), S_("user_font_size", "Name font size (0 = automatic)", 0, 40), B_("user_bold", "Name in bold"),
   I_("The picture can also be resized in the layout editor: select the profile element and turn Auto size off.") };
@@ -305,8 +306,8 @@ static const Def D_PROFILE[] = { C_("avatar_shape", "Picture shape", "circle|rou
 static const Def D_TEXT[] = { I_("Text colour: pick a colour, or leave it empty to adapt automatically to the background, its opacity and the theme / OS look."),
   B_("text_adapt", "Adapt the text colour automatically (background + opacity + theme)"), K_("text_color_bar", "Taskbar text colour (empty = automatic)"), K_("text_color_start", "Start panel text colour (empty = automatic)"),
   K_("text_color_title", "Title bar text colour (empty = automatic)"), S_("text_weight", "Text boldness (400 normal, 700 bold, 900 extra bold)", 300, 900) };
-static const Def D_SYSTEM[] = { B_("autostart", "Start WinShell with Windows"), T_("user_name", "User name"), P_("user_photo", "Profile picture", "img"),
-  X_(A_ABOUT, "About / support the developer"), X_(A_OPEN_LOG, "Open the build and error log"), X_(A_RESET_ALL, "RESET ALL settings to the original defaults"), X_(A_OPEN_CFG, "Open config.json in Notepad"), H_("Default taskbar"), X_(A_DEFTB_SET, "Set WinShell as the default taskbar (C:\\windows\\wfm.exe)"), X_(A_DEFTB_RESTORE, "Restore the original taskbar"), H_("Backup and restore"),
+static const Def D_SYSTEM[] = { B_("autostart", "Start DeskMon with Windows"), H_("File manager"), B_("fm_use", "Use FileAngel as the default file manager (folders, Computer, Documents ... open in FileAngel)"), P_("fm_path", "FileAngel.exe location (empty = automatic)", "exe"), T_("user_name", "User name"), P_("user_photo", "Profile picture", "img"),
+  X_(A_ABOUT, "About / support the developer"), X_(A_OPEN_LOG, "Open the build and error log"), X_(A_RESET_ALL, "RESET ALL settings to the original defaults"), X_(A_OPEN_CFG, "Open config.json in Notepad"), H_("Default taskbar"), X_(A_DEFTB_SET, "Set DeskMon as the default taskbar (C:\\windows\\wfm.exe)"), X_(A_DEFTB_RESTORE, "Restore the original taskbar"), H_("Backup and restore"),
   X_(A_BACKUP_SAVE, "Back up settings, images, icons and shortcuts to a file..."), X_(A_BACKUP_RESTORE, "Restore from a backup file..."), X_(A_RELOAD, "Reload settings from file"), X_(A_RESTART, "Restart WinShell") };
 
 /* one page for the three small taskbar items */
@@ -644,7 +645,7 @@ static void paint_all(HDC dc, int W, int H) {
     SelectClipRgn(dc, NULL); DeleteObject(rgn);
     /* caption */
     g_fill(dc, RC(0, 0, W, cap_h()), c_mix(p.bg, p.text, 0.05));
-    HGDIOBJ o2 = SelectObject(dc, g_font); g_text(dc, L"WinShell Settings", RC(px(14), 0, W - px(100), cap_h()), DT_VCENTER | DT_SINGLELINE, p.text); SelectObject(dc, o2);
+    HGDIOBJ o2 = SelectObject(dc, g_font); g_text(dc, L"DeskMon Settings", RC(px(14), 0, W - px(100), cap_h()), DT_VCENTER | DT_SINGLELINE, p.text); SelectObject(dc, o2);
     RECT cl = RC(W - px(46), 0, W, cap_h()), mn = RC(W - px(92), 0, W - px(46), cap_h());
     if (g_hover == -2) g_fill(dc, cl, RGB(232, 17, 35)); else if (g_hover == -3) g_alpha(dc, mn, p.text, 30);
     glyph_draw(G_MIN, dc, RC(mn.left + px(14), mn.top + px(8), mn.right - px(14), mn.bottom - px(8)), p.text);
@@ -943,7 +944,7 @@ void settings_open(int page) {
         WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = settings_proc; wc.hInstance = GetModuleHandleW(NULL);
         wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(100)); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
         int sw, sh; screen_size(&sw, &sh); int w = px(980), hh = px(680); if (w > sw - 20) w = sw - 20; if (hh > sh - 60) hh = sh - 60;
-        g_hwnd = CreateWindowExW(0, CLASS_NAME, L"WinShell Settings", WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX, (sw - w) / 2, (sh - hh) / 2 - px(10), w, hh, NULL, NULL, wc.hInstance, NULL);
+        g_hwnd = CreateWindowExW(0, CLASS_NAME, L"DeskMon Settings", WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX, (sw - w) / 2, (sh - hh) / 2 - px(10), w, hh, NULL, NULL, wc.hInstance, NULL);
         if (!g_hwnd) return;
     }
     if (page >= 0 && page < NPAGES) { g_page = page; g_scroll = 0; }

@@ -1,4 +1,4 @@
-/* Minimal JSON tree (parse + dump) used for WinShell config.json.
+/* Minimal JSON tree (parse + dump) used for DeskMon config.json.
  * Output matches Python's json.dump(indent=2, ensure_ascii=True). */
 #ifndef WS_JSON_H
 #define WS_JSON_H

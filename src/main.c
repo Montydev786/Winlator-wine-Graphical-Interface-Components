@@ -1,5 +1,5 @@
-/* WinShell v7 - Taskbar & Desktop for Winlator / Wine  (C port)
- * Usage: WinShell.exe [--restart] [--open <path>]                         */
+/* DeskMon v7 - Taskbar & Desktop for Winlator / Wine  (C port)
+ * Usage: DeskMon.exe [--restart] [--open <path>]                         */
 #include "app.h"
 #include <shellapi.h>
 #include <stdio.h>
@@ -40,7 +40,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     apply_fonts();
     if (!bar_create()) { log_write("ERROR: could not create the taskbar window (error %lu)", (unsigned long)GetLastError()); MessageBoxW(NULL, L"Could not create the taskbar window.", L"WinShell", MB_ICONERROR); return 1; }
     app_apply_all();
-    if (open_path) app_run(L"explorer.exe", open_path, SW_SHOWNORMAL);
+    if (open_path) fm_open(open_path);
     if (!restart) {                                       /* auto-start programs (not on --restart) */
         JNode *as = cfg_node("autostart_apps");
         for (JNode *c = as ? as->child : NULL; c; c = c->next) { wchar_t w[MAX_PATH]; if (c->s && c->s[0]) { w_from_utf8_buf(c->s, w, MAX_PATH); app_run(w, NULL, SW_SHOWNORMAL); } }

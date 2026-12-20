@@ -78,7 +78,7 @@ void quick_toggle(void) {
     if (g_vis) { quick_close(); return; }
     build_tiles();
     if (!g_w) { WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
-        g_w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"WinShell Quick Settings", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL); if (!g_w) return; }
+        g_w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"DeskMon Quick Settings", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL); if (!g_w) return; }
     int W = size_w(), H = size_h(), sw, sh; screen_size(&sw, &sh); RECT b = bar_rect(); POINT pt; GetCursorPos(&pt); int x, y; const char *pos = cfg_str("position");
     if (bar_vertical()) { x = !strcmp(pos, "left") ? b.right + px(8) : b.left - W - px(8); y = pt.y - H / 2; } else { x = pt.x - W / 2; y = !strcmp(pos, "top") ? b.bottom + px(8) : b.top - H - px(8); }
     if (x + W > sw - 4) x = sw - W - 4; if (x < 4) x = 4; if (y + H > sh - 4) y = sh - H - 4; if (y < 4) y = 4;

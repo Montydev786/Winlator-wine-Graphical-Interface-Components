@@ -47,7 +47,7 @@ static void put_entry(FILE *f, const char *name, const void *data, unsigned size
 }
 static int pick_path(HWND owner, int save, wchar_t *out) {
     OPENFILENAMEW o; memset(&o, 0, sizeof o); out[0] = 0; if (save) lstrcpyW(out, L"WinShell-backup.wsbk");
-    o.lStructSize = sizeof o; o.hwndOwner = owner; o.lpstrFile = out; o.nMaxFile = MAX_PATH; o.lpstrFilter = L"WinShell backup (*.wsbk)\0*.wsbk\0All files\0*.*\0"; o.lpstrDefExt = L"wsbk";
+    o.lStructSize = sizeof o; o.hwndOwner = owner; o.lpstrFile = out; o.nMaxFile = MAX_PATH; o.lpstrFilter = L"DeskMon backup (*.wsbk)\0*.wsbk\0All files\0*.*\0"; o.lpstrDefExt = L"wsbk";
     o.Flags = save ? (OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR) : (OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR);
     g_menu_depth++; BOOL ok = save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o); g_menu_depth--; return ok;
 }
@@ -64,8 +64,8 @@ void app_backup_save(HWND owner) {
         fwrite(MAGIC, 1, 6, f); put_entry(f, "config.json", json, (unsigned)strlen(json));
         for (int i = 0; i < g_npk; i++) { FILE *in = _wfopen(g_pk[i].path, L"rb"); if (!in) continue; fseek(in, 0, SEEK_END); long sz = ftell(in); fseek(in, 0, SEEK_SET);
             if (sz < 0 || sz > 64 * 1024 * 1024) { fclose(in); continue; } unsigned char *buf = (unsigned char *)malloc((size_t)sz + 1); if (buf) { size_t got = fread(buf, 1, (size_t)sz, in); put_entry(f, g_pk[i].name, buf, (unsigned)got); free(buf); files++; } fclose(in); }
-        fclose(f); wchar_t msg[160]; _snwprintf(msg, 160, L"Backup saved: settings plus %d image / shortcut files.", files); MessageBoxW(owner, msg, L"WinShell backup", MB_OKCANCEL | MB_TOPMOST);
-    } else MessageBoxW(owner, L"Could not write the backup file.", L"WinShell backup", MB_ICONERROR);
+        fclose(f); wchar_t msg[160]; _snwprintf(msg, 160, L"Backup saved: settings plus %d image / shortcut files.", files); MessageBoxW(owner, msg, L"DeskMon backup", MB_OKCANCEL | MB_TOPMOST);
+    } else MessageBoxW(owner, L"Could not write the backup file.", L"DeskMon backup", MB_ICONERROR);
     free(json); free(g_pk); g_pk = NULL; g_npk = 0;
 }
 
@@ -113,11 +113,11 @@ static int restore_buffer(const unsigned char *d, size_t sz, int defaults, int a
 void app_backup_restore(HWND owner) {
     wchar_t in[MAX_PATH]; if (!pick_path(owner, 0, in)) return;
     if (!app_confirm(owner, L"Restore backup", L"Restoring replaces your current settings with the backup. Continue?")) return;
-    FILE *f = _wfopen(in, L"rb"); if (!f) { MessageBoxW(owner, L"Could not open the file.", L"WinShell backup", MB_ICONERROR); return; }
+    FILE *f = _wfopen(in, L"rb"); if (!f) { MessageBoxW(owner, L"Could not open the file.", L"DeskMon backup", MB_ICONERROR); return; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET); unsigned char *buf = sz > 0 ? (unsigned char *)malloc((size_t)sz) : NULL;
     size_t got = buf ? fread(buf, 1, (size_t)sz, f) : 0; fclose(f); int files = 0; int ok = buf && restore_buffer(buf, got, 0, 1, &files); free(buf);
-    if (ok) { wchar_t msg[160]; _snwprintf(msg, 160, L"Backup restored (%d files).", files); MessageBoxW(owner, msg, L"WinShell backup", MB_OKCANCEL | MB_TOPMOST); }
-    else MessageBoxW(owner, L"This is not a usable WinShell backup file.", L"WinShell backup", MB_ICONERROR);
+    if (ok) { wchar_t msg[160]; _snwprintf(msg, 160, L"Backup restored (%d files).", files); MessageBoxW(owner, msg, L"DeskMon backup", MB_OKCANCEL | MB_TOPMOST); }
+    else MessageBoxW(owner, L"This is not a usable DeskMon backup file.", L"DeskMon backup", MB_ICONERROR);
 }
 /* the default settings and icons are built into the exe (resource 202 = assets\default.wsbk) */
 int app_default_restore(int apply) {

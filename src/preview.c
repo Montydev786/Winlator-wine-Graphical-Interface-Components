@@ -125,7 +125,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 void preview_toggle(void) {
     if (g_visible) { preview_close(); return; }
     if (!g_wnd) { WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
-        g_wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"WinShell Windows", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL); if (!g_wnd) return; }
+        g_wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS_NAME, L"DeskMon Windows", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL); if (!g_wnd) return; }
     g_scroll = 0; g_hover = -1; rebuild(1); if (!g_n) return;
     int W, H, sw, sh; layout(&W, &H); screen_size(&sw, &sh); RECT b = bar_rect(); POINT pt; GetCursorPos(&pt); int x, y; const char *pos = cfg_str("position");
     if (bar_vertical()) { x = !strcmp(pos, "left") ? b.right + px(8) : b.left - W - px(8); y = pt.y - H / 2; } else { x = pt.x - W / 2; y = !strcmp(pos, "top") ? b.bottom + px(8) : b.top - H - px(8); }

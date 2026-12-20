@@ -1,4 +1,4 @@
-/* WinShell v7 - Taskbar & Desktop (C port)
+/* DeskMon v7 - Taskbar & Desktop (C port)
  * Original Python version: https://github.com/monty786-dev/Winlator-Wine-Look-changer */
 #ifndef WS_APP_H
 #define WS_APP_H
@@ -18,6 +18,9 @@
 #include <wchar.h>
 #include <time.h>
 #include "json.h"
+
+/* window classes of DeskMon's own windows start with "WinShell"; FileAngel's ("WinShellFM...") is a normal program window */
+static inline int is_own_class(const wchar_t *c) { return !wcsncmp(c, L"WinShell", 8) && wcsncmp(c, L"WinShellFM", 10) != 0; }
 
 /* ---------------------------------------------------------------- config */
 extern JNode *g_cfg;
@@ -114,7 +117,7 @@ void img_clear(void);
 
 enum { E_START, E_SEARCH, E_DESK, E_PREVIEW, E_CLOCK, E_TRAY, E_MODE, E_NOTIF, E_BTN1, E_BTN2, E_BTN3, E_BTN4, E_TX1, E_TX2, E_TX3, E_APPS,
        E_SM_USER, E_SM_ADD, E_SM_SEARCH, E_SM_POWER, E_SM_SETTINGS, E_SM_RUN, E_SM_PROGRAMS, E_SM_SYSTEM,
-       E_SM_COLLAPSE, E_SM_SWITCH, E_SM_TILES, E_SM_LIST, E_SM_PANE, E_SM_MODE, E_SM_TX1, E_SM_TX2, E_COUNT };
+       E_SM_COLLAPSE, E_SM_SWITCH, E_SM_TILES, E_SM_LIST, E_SM_PANE, E_SM_MODE, E_SM_SHUFT, E_SM_SHUFL, E_SM_TX1, E_SM_TX2, E_COUNT };
 #define E_BAR_LAST E_TX3
 const char *el_id(int e);
 const char *el_label(int e);
@@ -246,6 +249,7 @@ void  anim_window(HWND h, int closing);
 void  anim_prehide(HWND h);
 void  anim_fs_tick(void);
 void  skin_scan_burst(void);
+int   skin_max_rect(HWND h, RECT *out);       /* 1 + rectangle a maximised window gets while Wine's title bar is removed (stops at the taskbar) */
 int   about_author_path(wchar_t *out);
 void  anim_prehide_tick(void);
 void  anim_minimize(HWND h);
@@ -349,6 +353,9 @@ void deftb_set(HWND owner);
 void deftb_restore(HWND owner);
 void sys_shuffle(void);
 void desktop_shuffle(int tiles);
+void fm_open(const wchar_t *path);              /* open a folder in the default file manager (FileAngel, else Wine's explorer) */
+int  fm_exe(wchar_t *out, int n);               /* path of FileAngel.exe, 0 if it is not installed */
+int  fm_wants(const wchar_t *target);           /* is `target` (explorer.exe / a folder) something the file manager should open? */
 
 /* quick.c */
 void quick_toggle(void);

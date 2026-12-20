@@ -112,7 +112,7 @@ static void paint(HDC dc, int W, int H) {
     g_text(dc, L"Drag to move, drag the corner square to resize. Mouse wheel pans a zoomed preview.", RC(px(280), cap_h() + px(12), cv.right - px(90), cap_h() + px(44)), DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, p.dim);
     panel(dc, &p, W, H);
     /* caption */
-    g_fill(dc, RC(0, 0, W, cap_h()), c_mix(p.bg, p.text, 0.05)); g_text(dc, L"WinShell layout editor", RC(px(14), 0, W - px(100), cap_h()), DT_VCENTER | DT_SINGLELINE, p.text);
+    g_fill(dc, RC(0, 0, W, cap_h()), c_mix(p.bg, p.text, 0.05)); g_text(dc, L"DeskMon layout editor", RC(px(14), 0, W - px(100), cap_h()), DT_VCENTER | DT_SINGLELINE, p.text);
     RECT cl = RC(W - px(46), 0, W, cap_h()), mn = RC(W - px(92), 0, W - px(46), cap_h()); add(C_CLOSE, 0, cl); add(C_MIN, 0, mn);
     glyph_draw(G_MIN, dc, RC(mn.left + px(14), mn.top + px(8), mn.right - px(14), mn.bottom - px(8)), p.text); glyph_draw(G_CLOSE, dc, RC(cl.left + px(14), cl.top + px(8), cl.right - px(14), cl.bottom - px(8)), p.text);
     g_frame(dc, RC(0, 0, W, H), p.border, 1); SelectObject(dc, of);
@@ -229,7 +229,7 @@ void editor_open(int tab) {
     if (!g_w) {
         WNDCLASSW wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(100)); wc.lpszClassName = CLASS_NAME; RegisterClassW(&wc);
         int sw, sh; screen_size(&sw, &sh); int w = px(1120), hh = px(720); if (w > sw - 20) w = sw - 20; if (hh > sh - 60) hh = sh - 60;
-        g_w = CreateWindowExW(0, CLASS_NAME, L"WinShell Layout Editor", WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX, (sw - w) / 2, (sh - hh) / 2 - px(10), w, hh, NULL, NULL, wc.hInstance, NULL); if (!g_w) return;
+        g_w = CreateWindowExW(0, CLASS_NAME, L"DeskMon Layout Editor", WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX, (sw - w) / 2, (sh - hh) / 2 - px(10), w, hh, NULL, NULL, wc.hInstance, NULL); if (!g_w) return;
     }
     g_tab = tab ? 1 : 0; g_sel = -1; g_zoom = 1.0; g_panx = g_pany = g_pscroll = 0; g_edit_layout = 0;
     ShowWindow(g_w, SW_SHOW); if (IsIconic(g_w)) ShowWindow(g_w, SW_RESTORE); SetForegroundWindow(g_w); InvalidateRect(g_w, NULL, FALSE);

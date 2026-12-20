@@ -667,7 +667,7 @@ static int fg_info(HWND *out) {                      /* 1 when a normal program 
     HWND fg = GetForegroundWindow(); *out = fg;
     if (!fg || fg == g_bar_hwnd || !IsWindowVisible(fg) || IsIconic(fg)) return 0;
     wchar_t cls[128]; GetClassNameW(fg, cls, 128);
-    if (is_ignored_class(cls) || !wcsncmp(cls, L"WinShell", 8)) return 0;
+    if (is_ignored_class(cls) || is_own_class(cls)) return 0;
     return IsZoomed(fg) ? 1 : 0;
 }
 int bar_fg_excluded(void) {
@@ -692,7 +692,7 @@ static void check_hide(void) {
 /* Polls for newly visible program windows: the shell hook is unreliable under Wine / Winlator. */
 static HWND g_seen[256]; static DWORD g_seen_t[256]; static RECT g_seen_r[256]; static int g_nseen, g_seen_init;
 static BOOL CALLBACK scan_cb(HWND h, LPARAM lp) {
-    (void)lp; if (!IsWindowVisible(h) || !is_task_window(h)) return TRUE; wchar_t cls[64]; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"WinShell", 8)) return TRUE;
+    (void)lp; if (!IsWindowVisible(h) || !is_task_window(h)) return TRUE; wchar_t cls[64]; GetClassNameW(h, cls, 64); if (is_own_class(cls)) return TRUE;
     int i; for (i = 0; i < g_nseen; i++) if (g_seen[i] == h) break;
     RECT r; GetWindowRect(h, &r); DWORD now = GetTickCount();
     if (i < g_nseen) { if (g_seen_t[i] && now - g_seen_t[i] >= 80 && EqualRect(&r, &g_seen_r[i])) { g_seen_t[i] = 0; anim_window(h, 0); } else if (g_seen_t[i]) g_seen_r[i] = r; return TRUE; }
@@ -716,7 +716,7 @@ static void fast_tick(void) {
     if (g_fast % 2 == 0 && cfg_bool("animations") && cfg_bool("anim_app_on")) scan_new_windows();
     for (int i = 0; i < g_npending; ) {                      /* animate newly opened program windows */
         HWND h = g_pending[i]; int drop = !IsWindow(h) || now - g_pending_t[i] > 3000;
-        if (!drop && IsWindowVisible(h) && is_task_window(h)) { wchar_t cls[64]; GetClassNameW(h, cls, 64); if (wcsncmp(cls, L"WinShell", 8)) anim_window(h, 0); drop = 1; }
+        if (!drop && IsWindowVisible(h) && is_task_window(h)) { wchar_t cls[64]; GetClassNameW(h, cls, 64); if (!is_own_class(cls)) anim_window(h, 0); drop = 1; }
         if (drop) { g_pending[i] = g_pending[--g_npending]; g_pending_t[i] = g_pending_t[g_npending]; } else i++;
     }
     if (!g_bar_hidden && g_menu_depth == 0 && !anim_busy(g_bar_hwnd)) {
@@ -843,7 +843,7 @@ int bar_create(void) {
     wc.style = CS_DBLCLKS; wc.lpfnWndProc = bar_proc; wc.hInstance = GetModuleHandleW(NULL); wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = CLASS_NAME;
     RegisterClassW(&wc); g_shellhook_msg = RegisterWindowMessageW(L"SHELLHOOK");
     RECT b = bar_rect(); g_final = b;
-    g_bar_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, L"WinShell Taskbar", WS_POPUP, b.left, b.top, rw(&b), b.bottom - b.top, NULL, NULL, wc.hInstance, NULL);
+    g_bar_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS_NAME, L"DeskMon Taskbar", WS_POPUP, b.left, b.top, rw(&b), b.bottom - b.top, NULL, NULL, wc.hInstance, NULL);
     if (!g_bar_hwnd) return 0;
     SetTimer(g_bar_hwnd, 1, 1000, NULL); SetTimer(g_bar_hwnd, 2, 40, NULL);
     ShellHook_t reg = (ShellHook_t)GetProcAddress(GetModuleHandleW(L"user32.dll"), "RegisterShellHookWindow");
