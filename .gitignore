@@ -2,3 +2,5 @@ build/
 dist/
 *.o
 *.exe
+
+FileAngel/Author.png

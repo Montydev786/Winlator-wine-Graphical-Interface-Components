@@ -1,4 +1,4 @@
-# WinShell (C port)
+# DeskMon (C port, formerly WinShell)
 
 Taskbar, Start panel, full desktop, game mode, title bars and Wine colours for Winlator / Wine.
 Uses `config.json` in `%PROGRAMDATA%\WinShell`. Right-click the taskbar > **Settings**.
@@ -6,11 +6,36 @@ Command line: `WinShell.exe [--game] [--restart] [--open <path>]`.
 
 ## Build on GitHub
 1. Upload this whole folder to a repository (keep `.github/workflows/build.yml`).
-2. **Actions > Build WinShell.exe > Run workflow**.
-3. Download artifact **WinShell-exe** (`WinShell-x64.exe`, `WinShell-x86.exe`). Failed? Download **build-log** (`build.log`, `errors.log`, `warnings.log`); the run page also shows a report and marks the failing lines.
+2. **Actions > Build DeskMon > Run workflow**.
+3. Download artifact **DeskMon-exe** (`DeskMon-x64.exe`, `DeskMon-x86.exe`, `FileAngel-x64.exe`, `FileAngel-x86.exe` and the installers `DeskMon-Setup-x86.exe`, `DeskMon-Setup-x64.exe`, `DeskMon-Setup-x86_x64.exe`). Failed? Download **build-log** (`build.log`, `errors.log`, `warnings.log`); the run page also shows a report and marks the failing lines.
 4. Tag `v7.1.0` to attach the exes to a release.
 
 Local: `sudo apt install gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 && make`. Without MinGW: `tools/syntax-check/check.sh` type-checks everything against stub headers.
+
+## Update 1.7 (DeskMon + FileAngel)
+- **FileAngel is the default file manager.** `FileAngel/` holds its source; the build makes `FileAngel-x64/x86.exe` and the installers carry it. Everything that used to open `explorer.exe` (Computer, Documents..., "open file location", `--open <path>`, pinned/tiles that point at folders) now opens in FileAngel. Settings > Startup and user > **File manager** switches this off or sets the path of `FileAngel.exe` (empty = automatic: registry `SOFTWARE\DeskMon\FileManager`, then `FileAngel\FileAngel.exe` next to DeskMon.exe).
+- **Setup and About look like FileAngel's** (wizard with the blue side banner, option check boxes, progress log; About with the developer picture, link rows and the same three buttons). Setup installs DeskMon, FileAngel (own sub-folder, own shortcuts) and can put DeskMon in `C:\Windows\wfm.exe` (original kept as `wfm_original.exe`). Silent: `Setup.exe /S [/D=folder] [/ARCH=32|64] [/NODESKTOP] [/NOSTART] [/NOREG] [/WFM] [/NOFA]`.
+- **Developer picture:** put it in the repository as `assets/author.png` (any capitals). The build embeds it in DeskMon.exe and FileAngel.exe. Without it the About window shows a monogram. A copy next to the exe also works.
+- **Title bar at the top of the screen:** window and custom bar now move in one call and the window can no longer be dragged above the room the bar needs, so the flicker is gone. **Wine title bar off + maximise:** a maximised window now fills exactly the work area below the custom bar and stops at the taskbar (also when maximised by double-click or keyboard).
+- **App list tiles:** new switch "Random background colour for each app tile" (off = one plain colour, choose it). The app-list shuffle button works only in the tiles view and no longer changes the view mode or row height.
+- **Automatic shuffle = flip:** a share of the visible tiles (default 50 %, Settings > Tile colours) flips to a new colour, as a card flip or a cube rotation (or both at random); pinned tiles, and the app list in the tiles view.
+- **Shuffle buttons are Start elements:** Settings > Start elements > "Start: shuffle button for the pinned tiles / for the app list": on/off, your own icon image, colour, position and size.
+
+Not run on a real Wine/Windows machine: the flip animations, the maximise fit and the installer were only type-checked here.
+
+## Update (1.5)
+- **Default settings from your backup:** `assets/default.wsbk` (your uploaded backup) is built into WinShell.exe and applied on the first run and on "RESET ALL settings", with all its icons. Shortcuts that point at the author's own programs are left out; the user is "Monty" with the author photo.
+- **Pin:** the double pin is removed (one pin button again). Auto-pin now also works while you move the window by its title bar.
+- **Maximise with the reveal bar on = full screen** (kept for a moment because programs re-size themselves after maximising).
+- **Taskbar button and title bar appear at once** when a program opens (80 ms refresh burst).
+- **Power column:** all buttons sit above the power button; only "collapse the app list" stays at the start.
+- **Shuffle icons:** your own image for each dice button; the app-list dice only exists in tiles view.
+- **Clock** shrinks its text until time and date fit its box.
+- **New popup menu engine:** scroll bar + mouse wheel for tall menus, cascading sub-menus (the 26 sizes are under "Size"), keyboard support.
+- **Desktop shortcuts:** only Small / Normal / Large; "Add to desktop (shortcut)" in the app-list right-click menu.
+- **Setup:** new "Ready to install" page, size estimate, percentage on the progress bar. **About:** card layout, feature line, Settings button.
+
+Note: the default backup sets "Tile size (1-20)" to 3 (30 px tiles). Change it in Start panel sizes if the tiles look too small.
 
 ## Update (1.4)
 - **Black corners fixed (screenshot):** Winlator / Wine paint everything outside a `SetWindowRgn` shape solid black. Rounded windows (taskbar, Start panel) now use per-pixel transparency instead: the corner pixels really are transparent (smooth edge) and the glass opacity is part of the same image. Glass and corners > "Corner method" (per-pixel is the default; "Window shape" is the old way).
