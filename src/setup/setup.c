@@ -119,7 +119,8 @@ static const Step UNINSTALL_STEPS[] = { { L"Restoring wfm.exe...", u_wfm }, { L"
 static const Step *g_steps;
 
 /* ---------------------------------------------------------------- the wizard window: Welcome -> Options -> Installing -> Finish */
-enum { P_WELCOME, P_OPTIONS, P_PROGRESS, P_DONE };
+enum { P_WELCOME, P_OPTIONS, P_READY, P_PROGRESS, P_DONE };
+static int payload_mb(void) { HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(RES_PAYLOAD), RT_RCDATA); DWORD sz = r ? SizeofResource(NULL, r) : 0; return (int)((sz + 1024 * 1024 - 1) / (1024 * 1024)) + 1; }
 static void header(HDC dc, int W, const wchar_t *title, const wchar_t *sub) {
     fill(dc, RC(0, 0, W, S(64)), BG); fill(dc, RC(0, S(64), W, S(65)), LINE);
     text(dc, title, RC(S(20), S(10), W - S(90), S(36)), DT_SINGLELINE | DT_VCENTER, TXT, g_fb); text(dc, sub, RC(S(36), S(34), W - S(90), S(58)), DT_SINGLELINE | DT_VCENTER, DIM, g_f);
@@ -153,11 +154,19 @@ static void paint(HDC dc, int W, int H) {
         header(dc, W, L"Choose install options", L"Where to install WinShell and what to add.");
         text(dc, L"Install folder", RC(S(24), S(84), W - S(24), S(106)), DT_SINGLELINE | DT_VCENTER, DIM, g_f);
         for (int i = 0; i < 4; i++) { RECT row = RC(S(30), S(166) + i * S(46), W - S(24), S(166) + i * S(46) + S(40)); g_chk[i] = row; checkbox(dc, row, g_opt[i], OPT_TXT[i]); }
+        { wchar_t sz[80]; _snwprintf(sz, 80, L"Disk space needed: about %d MB", payload_mb()); text(dc, sz, RC(S(30), S(166) + 4 * S(46) + S(4), W - S(30), S(166) + 4 * S(46) + S(30)), DT_SINGLELINE | DT_VCENTER, DIM, g_f); }
+        g_btn[0] = bBack; button(dc, bBack, L"< Back", 0, 1); g_btn[1] = bNext; button(dc, bNext, L"Next >", 1, 1); g_btn[2] = bCancel; button(dc, bCancel, L"Cancel", 0, 1);
+    } else if (g_page == P_READY) {
+        header(dc, W, L"Ready to install", L"Review your choices, then click Install.");
+        GetWindowTextW(g_edit, g_dir, MAX_PATH); text(dc, L"Install folder", RC(S(30), S(84), W - S(30), S(106)), DT_SINGLELINE | DT_VCENTER, DIM, g_f); text(dc, g_dir, RC(S(30), S(106), W - S(30), S(132)), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS, TXT, g_fb);
+        for (int i = 0; i < 3; i++) { wchar_t ln[200]; _snwprintf(ln, 200, L"%ls   %ls", g_opt[i] ? L"[x]" : L"[  ]", OPT_TXT[i]); text(dc, ln, RC(S(30), S(150) + i * S(44), W - S(30), S(150) + i * S(44) + S(40)), DT_VCENTER | DT_WORDBREAK, g_opt[i] ? TXT : DIM, g_f); }
+        text(dc, g_opt[3] ? L"[x]   WinShell starts when setup finishes" : L"[  ]   WinShell does not start automatically", RC(S(30), S(150) + 3 * S(44), W - S(30), S(150) + 3 * S(44) + S(30)), DT_VCENTER | DT_SINGLELINE, g_opt[3] ? TXT : DIM, g_f);
         g_btn[0] = bBack; button(dc, bBack, L"< Back", 0, 1); g_btn[1] = bNext; button(dc, bNext, L"Install", 1, 1); g_btn[2] = bCancel; button(dc, bCancel, L"Cancel", 0, 1);
     } else if (g_page == P_PROGRESS) {
         header(dc, W, g_uninst ? L"Removing WinShell" : L"Installing", L"Please wait while setup works.");
         const Step *st = g_steps; text(dc, g_step < g_nsteps ? st[g_step].label : L"Done", RC(S(30), S(100), W - S(30), S(126)), DT_SINGLELINE | DT_VCENTER, TXT, g_f);
         RECT tr = RC(S(30), S(134), W - S(30), S(158)); fill(dc, tr, RGB(228, 228, 228)); RECT fl = tr; fl.right = tr.left + (tr.right - tr.left) * g_step / (g_nsteps ? g_nsteps : 1); fill(dc, fl, ACC); HBRUSH fb = CreateSolidBrush(LINE); FrameRect(dc, &tr, fb); DeleteObject(fb);
+        { int pct = g_nsteps ? g_step * 100 / g_nsteps : 0; wchar_t pc[16]; _snwprintf(pc, 16, L"%d%%", pct); text(dc, pc, tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER, pct > 50 ? RGB(255, 255, 255) : TXT, g_f); }
         text(dc, g_rep, RC(S(30), S(176), W - S(30), H - S(66)), DT_WORDBREAK, DIM, g_f);
         g_btn[0] = bBack; button(dc, bBack, L"< Back", 0, 0); g_btn[1] = bNext; button(dc, bNext, L"Next >", 1, 0); g_btn[2] = bCancel; button(dc, bCancel, L"Cancel", 0, 0);
     } else {
@@ -193,7 +202,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_page == P_OPTIONS) for (int i = 0; i < 4; i++) if (PtInRect(&g_chk[i], pt)) { g_opt[i] = !g_opt[i]; InvalidateRect(h, NULL, FALSE); return 0; }
         if (g_page == P_DONE && PtInRect(&g_chk[3], pt)) { g_opt[3] = !g_opt[3]; InvalidateRect(h, NULL, FALSE); return 0; }
         if (g_page == P_WELCOME) { if (PtInRect(&g_btn[1], pt)) { if (g_uninst) start_work(); else show_page(P_OPTIONS); } else if (PtInRect(&g_btn[2], pt)) DestroyWindow(h); }
-        else if (g_page == P_OPTIONS) { if (PtInRect(&g_btn[0], pt)) show_page(P_WELCOME); else if (PtInRect(&g_btn[1], pt)) start_work(); else if (PtInRect(&g_btn[2], pt)) DestroyWindow(h); }
+        else if (g_page == P_OPTIONS) { if (PtInRect(&g_btn[0], pt)) show_page(P_WELCOME); else if (PtInRect(&g_btn[1], pt)) { GetWindowTextW(g_edit, g_dir, MAX_PATH); show_page(P_READY); } else if (PtInRect(&g_btn[2], pt)) DestroyWindow(h); }
+        else if (g_page == P_READY) { if (PtInRect(&g_btn[0], pt)) show_page(P_OPTIONS); else if (PtInRect(&g_btn[1], pt)) start_work(); else if (PtInRect(&g_btn[2], pt)) DestroyWindow(h); }
         else if (g_page == P_DONE && PtInRect(&g_btn[1], pt)) { if (!g_uninst && g_ok && g_opt[3]) ShellExecuteW(NULL, L"open", g_exe, NULL, NULL, SW_SHOWNORMAL); DestroyWindow(h); }
         return 0; }
     case WM_DESTROY: PostQuitMessage(0); return 0;
