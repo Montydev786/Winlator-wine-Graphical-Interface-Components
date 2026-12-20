@@ -1,0 +1,35 @@
+1 ICON "app.ico"
+
+/* three installers: -DONLY_X86 carries only the 32-bit program, -DONLY_X64 only the 64-bit one, no define = both (the wizard picks the best / lets you choose) */
+#ifndef ONLY_X64
+101 RCDATA "payload_x86.exe"
+#endif
+#ifndef ONLY_X86
+102 RCDATA "payload_x64.exe"
+#endif
+
+1 VERSIONINFO
+FILEVERSION 3,1,0,0
+PRODUCTVERSION 3,1,0,0
+FILEOS 0x4
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Monty"
+      VALUE "FileDescription", "Setup for FileAngel"
+      VALUE "FileVersion", "3.1.0.0"
+      VALUE "InternalName", "FileAngel_Setup"
+      VALUE "LegalCopyright", "Made and developed by Monty - github.com/monty786-dev/Winlator-Files-Application"
+      VALUE "OriginalFilename", "FileAngel_Setup.exe"
+      VALUE "ProductName", "FileAngel"
+      VALUE "ProductVersion", "3.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END
