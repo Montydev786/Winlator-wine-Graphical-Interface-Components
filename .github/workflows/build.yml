@@ -1,7 +1,7 @@
 name: Build WinShell.exe
 
 on:
-  push:
+ # push:
     branches: [ main, master ]
     tags: [ 'v*' ]
   pull_request:
