@@ -245,3 +245,6 @@ typedef struct { POINT ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptM
 #define WS_OVERLAPPED 0x00000000L
 #define RGN_AND 1
 #define WS_BORDER 0x00800000L
+#define GWLP_USERDATA (-21)
+#define WM_CAPTURECHANGED 0x0215
+#define DT_PATH_ELLIPSIS 0x4000
