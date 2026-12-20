@@ -35,7 +35,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         return 0;
     }
 
-    cfg_load(); log_init(); app_save();
+    cfg_load(); log_init(); if (cfg_first_run()) app_default_restore(0);          /* fresh install: the default settings + icons */
+    app_save();
     apply_fonts();
     if (!bar_create()) { log_write("ERROR: could not create the taskbar window (error %lu)", (unsigned long)GetLastError()); MessageBoxW(NULL, L"Could not create the taskbar window.", L"WinShell", MB_ICONERROR); return 1; }
     app_apply_all();

@@ -227,10 +227,9 @@ static void paint(Skin *s, HDC dc, int W, int H) {
         } else {
             COLORREF hc = btn_hover_color(b, cap), gc = txt;
             if (hot || down) { g_fill(dc, r, down ? c_shade(hc, 0.82) : hc); if (b == B_CLOSE || c_luminance(hc) < 120) gc = RGB(255, 255, 255); else gc = c_luminance(hc) > 170 ? RGB(20, 20, 20) : gc; }
-            int g = b == B_MIN ? G_MIN : (b == B_MAX ? (IsZoomed(s->target) ? G_RESTORE : G_MAX) : (b == B_CLOSE ? G_CLOSE : (b == B_PIN ? (s->pin2 == 2 ? G_PIN2 : G_PIN) : (b == B_PIN2 ? G_PIN2 : (b == B_SNAP ? G_SNAP : G_SHADE)))));
+            int g = b == B_MIN ? G_MIN : (b == B_MAX ? (IsZoomed(s->target) ? G_RESTORE : G_MAX) : (b == B_CLOSE ? G_CLOSE : (b == B_PIN ? G_PIN : (b == B_SNAP ? G_SNAP : G_SHADE))));
             if (b == B_PIN && (GetWindowLongPtrW(s->target, GWL_EXSTYLE) & WS_EX_TOPMOST)) gc = app_accent();
-            if (b == B_PIN2 && s->pin2) gc = app_accent();
-            int pc = b == B_MIN ? cfg_int("skin_min_size") : (b == B_MAX ? cfg_int("skin_max_size") : (b == B_CLOSE ? cfg_int("skin_close_size") : ((b == B_PIN2 || (b == B_PIN && s->pin2 == 2)) ? cfg_int("skin_pin2_size") : cfg_int("skin_extra_size")))); if (pc < 15) pc = 15; int sz2 = H * pc / 100; RECT gr = { (r.left + r.right) / 2 - sz2 / 2, (r.top + r.bottom) / 2 - sz2 / 2, (r.left + r.right) / 2 + sz2 / 2, (r.top + r.bottom) / 2 + sz2 / 2 };
+            int pc = b == B_MIN ? cfg_int("skin_min_size") : (b == B_MAX ? cfg_int("skin_max_size") : (b == B_CLOSE ? cfg_int("skin_close_size") : cfg_int("skin_extra_size"))); if (pc < 15) pc = 15; int sz2 = H * pc / 100; RECT gr = { (r.left + r.right) / 2 - sz2 / 2, (r.top + r.bottom) / 2 - sz2 / 2, (r.left + r.right) / 2 + sz2 / 2, (r.top + r.bottom) / 2 + sz2 / 2 };
             gc = g_mixa(cap, gc, cfg_int("skin_btn_alpha"));
             if (!(ci[0] && img_draw(dc, cw, gr, gc, 0))) glyph_draw(g, dc, gr, gc);
         }
@@ -250,9 +249,7 @@ static void do_button(Skin *s, int b) {
     case B_MIN: anim_minimize(t); break;
     case B_MAX: if (IsZoomed(t)) anim_restore(t); else anim_maximize(t); break;
     case B_CLOSE: anim_window(t, 1); break;
-    case B_PIN2: case B_PIN: {                                              /* off -> pin -> double pin -> off */
-        int n = s->pin2 == 0 ? 1 : (s->pin2 == 1 && cfg_bool("skin_btn_pin2") ? 2 : 0); s->pin2 = n;
-        SetWindowPos(t, n ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); break; }
+    case B_PIN: SetWindowPos(t, (GetWindowLongPtrW(t, GWL_EXSTYLE) & WS_EX_TOPMOST) ? HWND_NOTOPMOST : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); break;
     case B_SNAP: { RECT wk = work_rect(), r; GetWindowRect(t, &r); if (IsZoomed(t)) ShowWindow(t, SW_RESTORE);
         if (s->snap == 0) { s->saved = r; SetWindowPos(t, NULL, wk.left, wk.top, (wk.right - wk.left) / 2, wk.bottom - wk.top, SWP_NOZORDER | SWP_NOACTIVATE); s->snap = 1; }
         else if (s->snap == 1) { SetWindowPos(t, NULL, (wk.left + wk.right) / 2, wk.top, (wk.right - wk.left) / 2, wk.bottom - wk.top, SWP_NOZORDER | SWP_NOACTIVATE); s->snap = 2; }
@@ -299,7 +296,7 @@ static LRESULT CALLBACK skin_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         int x = (short)LOWORD(l), y = (short)HIWORD(l); RECT rc; GetClientRect(h, &rc); SetForegroundWindow(s->target); place_above(s);
         int b = btn_at(s, x, y, rc.right, rc.bottom);
         if (b != B_NONE) { s->down = b; s->click_btn = b; s->click_t = GetTickCount(); SetCapture(h); SetTimer(h, 1, 16, NULL); InvalidateRect(h, NULL, FALSE); }
-        else if (!IsZoomed(s->target)) { s->drag = 1; GetCursorPos(&s->drag_start); GetWindowRect(s->target, &s->drag_rect); SetCapture(h); }
+        else if (!IsZoomed(s->target)) { SetForegroundWindow(s->target); s->drag = 1; GetCursorPos(&s->drag_start); GetWindowRect(s->target, &s->drag_rect); SetCapture(h); }
         else if (cfg_bool("skin_drag_restore")) { s->drag_max = 1; GetCursorPos(&s->dm_start); SetCapture(h); }
         return 0; }
     case WM_LBUTTONUP: if (!s) break; {
@@ -352,11 +349,12 @@ void winalpha_tick(void) {
     if (g_tick % 8 == 0) { was = 1; EnumWindows(wa_cb, (LPARAM)a); }
 }
 
-static int is_ours_win(HWND h) { wchar_t c[48]; GetClassNameW(h, c, 48); return !wcsncmp(c, L"WinShell", 8); }
+static int g_scan_burst;
+void skin_scan_burst(void) { g_scan_burst = 14; }          /* a program just opened: look for its window every tick for a while */
 void skin_tick(void) {
-    g_tick++; winalpha_tick();
+    g_tick++; winalpha_tick(); anim_fs_tick();
     if (!g_inited || !cfg_bool("skin_enabled")) return;
-    if (g_tick % 6 == 0) EnumWindows(enum_cb, 0);
+    if (g_tick % 6 == 0 || g_scan_burst > 0) { if (g_scan_burst > 0) g_scan_burst--; EnumWindows(enum_cb, 0); }
     HWND fg = GetForegroundWindow(); int settle = g_settle > 0; if (settle) g_settle--;
     for (int i = 0; i < g_nsk; ) {
         Skin *s = &g_sk[i];
@@ -366,10 +364,10 @@ void skin_tick(void) {
         }
         if (s->was_iconic || !IsWindowVisible(s->ov)) { s->was_iconic = 0; s->last = (RECT){ 0, 0, 0, 0 }; ShowWindow(s->ov, SW_SHOWNA); sync_pos(s, 1); place_above(s); g_settle = 10; InvalidateRect(s->ov, NULL, FALSE); }   /* window came back from minimised */
         int act = fg == s->target || (fg && GetAncestor(fg, GA_ROOTOWNER) == s->target);
-        LONG_PTR tex = GetWindowLongPtrW(s->target, GWL_EXSTYLE); int can_pin = !GetWindow(s->target, GW_OWNER) && !(tex & WS_EX_TOOLWINDOW) && !s->drag;      /* dialogs / tool windows are never pinned */
+        LONG_PTR tex = GetWindowLongPtrW(s->target, GWL_EXSTYLE); int can_pin = !GetWindow(s->target, GW_OWNER) && !(tex & WS_EX_TOOLWINDOW);      /* dialogs / tool windows are never pinned */
         { RECT tr; int sw_, sh_; screen_size(&sw_, &sh_); if (GetWindowRect(s->target, &tr) && tr.right - tr.left >= sw_ && tr.bottom - tr.top >= sh_) can_pin = 0; }       /* full-screen windows are left alone */
-        if (s->autopin && !s->pin2 && (!cfg_bool("skin_autopin") || !can_pin)) { if (!s->orig_top) SetWindowPos(s->target, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); s->autopin = 0; s->ap_cnt = 0; }
-        if (cfg_bool("skin_autopin") && !s->pin2 && can_pin) {             /* focused = pinned on top; debounced; a window that was already topmost is left alone */
+        if (s->autopin && (!cfg_bool("skin_autopin") || !can_pin)) { if (!s->orig_top) SetWindowPos(s->target, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); s->autopin = 0; s->ap_cnt = 0; }
+        if (cfg_bool("skin_autopin") && can_pin) {             /* focused = pinned on top; debounced; a window that was already topmost is left alone */
             if (act != s->autopin) {
                 if (++s->ap_cnt >= 3) { s->ap_cnt = 0;
                     if (act) { s->orig_top = is_top(s->target); if (!s->orig_top) SetWindowPos(s->target, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
@@ -377,10 +375,7 @@ void skin_tick(void) {
                     s->autopin = act; }
             } else s->ap_cnt = 0;
         }
-        if (s->pin2 == 2 && !IsIconic(s->target) && g_tick % 3 == 0) {          /* double pin: stay above every other program's window, even other pinned ones */
-            HWND above = GetWindow(s->target, GW_HWNDPREV); while (above && is_ours_win(above)) above = GetWindow(above, GW_HWNDPREV);
-            if (above && bar_hwnd()) SetWindowPos(s->target, bar_hwnd(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);      /* directly below the taskbar, above the rest */
-        }
+
         wchar_t tt[128]; GetWindowTextW(s->target, tt, 128);
         if (!s->ic || GetTickCount() - s->ic_t > 3000) { if (!s->exe[0]) window_process_path(s->target, s->exe, MAX_PATH); HICON ni = icon_for_window(s->target, s->exe); if (ni != s->ic) { s->ic = ni; InvalidateRect(s->ov, NULL, FALSE); } s->ic_t = GetTickCount(); }
         if (act != s->active || wcscmp(tt, s->title) || IsZoomed(s->target) != s->was_zoomed) { s->active = act; lstrcpyW(s->title, tt); s->was_zoomed = IsZoomed(s->target); InvalidateRect(s->ov, NULL, FALSE); }

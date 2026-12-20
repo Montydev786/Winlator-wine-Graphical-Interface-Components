@@ -152,7 +152,7 @@ static void build_skin(void) {
         S_("skin_icon_size", "Window icon size (0 = automatic, px)", 0, 40), S_("skin_min_size", "Minimise icon size %", 20, 90), S_("skin_max_size", "Maximise / restore icon size %", 20, 90), S_("skin_close_size", "Close icon size %", 20, 90), S_("skin_extra_size", "Pin / snap / roll-up icon size %", 20, 90), C_("skin_title_align", "Title text alignment", "auto|left|center|right"), C_("skin_icon_pos", "Window icon position", "auto|left|title=Next to title|off"), C_("skin_buttons_side", "Buttons side", "auto|left|right"), K_("skin_color", "Title bar colour (empty = theme)"),
         B_("skin_btn_pin", "Pin (always on top) button"), B_("skin_btn_snap", "Snap button"), B_("skin_btn_shade", "Roll-up button"),
         B_("skin_click_anim", "Click animation on buttons"), B_("skin_autopin", "Pin the focused window automatically (its title bar stays on top while focused)"),
-        B_("skin_btn_pin2", "Pin button also has a double-pin state: off, pin, double pin (locks the window above ALL other windows)"), S_("skin_pin2_size", "Double pin icon size %", 20, 90),
+        
         B_("skin_drag_max", "Drag a window's title bar to the top of the screen to maximise it"), B_("skin_drag_restore", "Drag a maximised window's title bar to restore it"),
         H_("Random title bar colours"), B_("skin_random_color", "Each window gets its own random title bar colour"), B_("skin_random_gradient", "Random gradient on each window's title bar"), X_(A_SKIN_REROLL, "Re-roll the random colours and gradients"), H_("Button hover colours (empty = theme)"),
         K_("skin_btn_hover.min", "Minimise hover"), K_("skin_btn_hover.max", "Maximise / restore hover"), K_("skin_btn_hover.close", "Close hover"),
@@ -288,7 +288,8 @@ static const Def D_START[] = {
   K_("vbar_color", "Power column colour (empty = theme)"),
   H_("Opening and closing position (distance from the taskbar)"), S_("start_gap_up", "Panel opening upward (bar at the bottom)", 0, 400), S_("start_gap_down", "Panel opening downward (bar at the top)", 0, 400),
   S_("start_gap_right", "Panel opening to the right (bar on the left)", 0, 400), S_("start_gap_left", "Panel opening to the left (bar on the right)", 0, 400), S_("start_slide_dist", "Slide distance when opening / closing (px)", 0, 400),
-  B_("start_attach", "Attach the Start panel to the screen and taskbar edge, no gap (not used when the taskbar is centred)") };
+  B_("start_attach", "Attach the Start panel to the screen and taskbar edge, no gap (not used when the taskbar is centred)"),
+  P_("shuf_icon_tiles", "Shuffle button for the tiles: your own icon (empty = dice)", "img"), P_("shuf_icon_list", "Shuffle button for the app list: your own icon (empty = dice). Only shown in the tiles view", "img") };
 static const Def D_SIZES[] = {
   S_("tile_lv20", "Tile size (1-20; the old level 8 is now 16)", 1, 20), S_("tile_w_adj", "Tile width %", 50, 200), S_("tile_h_adj", "Tile height %", 50, 200),
   S_("list_w", "App list width (px)", 160, 520), S_("list_row_h", "App list row height (px)", 24, 72), S_("rail_w", "Power column width (px)", 32, 96),
@@ -749,7 +750,7 @@ static void do_action(int a) {
     case A_ORD_LIST: { wchar_t w[MAX_PATH]; if (start_choose_app(g_hwnd, w)) { char *pu = utf8_from_w(w); order_add_program(g_btn_key, pu); free(pu); } changed(); break; }
     case A_LOOK_SAVE: look_save(g_hwnd); break;
     case A_LOOK_APPLY: look_apply(g_hwnd); changed(); break;
-    case A_RESET_ALL: if (app_confirm(g_hwnd, L"Reset all settings", L"Put every setting back to its original default? Theme files saved on disk are kept. This cannot be undone.")) { cfg_reset(); changed(); } break;
+    case A_RESET_ALL: if (app_confirm(g_hwnd, L"Reset all settings", L"Put every setting back to its original default? Theme files saved on disk are kept. This cannot be undone.")) { cfg_reset(); app_default_restore(1); changed(); } break;
     case A_FIX_LAYOUT: layout_fix(); changed(); break;
     case A_CTRL_APPLY: sys_apply_now(); break;
     case A_CTRL_SAVE: ctrl_save(g_hwnd); break;

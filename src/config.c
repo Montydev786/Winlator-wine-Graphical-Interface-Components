@@ -39,7 +39,7 @@ static const Def DEFAULTS[] = {
     O("elements"), A("tray_apps",""), A("fake_apps",""), A("pane_links",""), A("list_custom",""), O("icon_overrides"), O("list_colors"), O("texts"), O("bar_buttons"),
     A("icon_shape_on","taskbar|startlist|tiles|desktop|tray"), A("pills_on","taskbar|settings|start|titlebar|powerbar"), A("letter_on","taskbar|startlist|tiles|desktop|tray"),
     A("glass_on","taskbar|start|settings|preview"), A("corner_on","taskbar|start|settings|titlebar"),
-    I("window_alpha",100), I("quick_cols",4), I("quick_rows",3), S("round_method","alpha"), A("quick_items","a:set|a:edit|a:desk|a:show|a:win|a:task|a:run|t:glass|t:ui_pills|t:bar_autohide|a:backup|a:fix"), B("start_attach",0), S("text_color_bar",""), S("text_color_start",""), S("text_color_title",""), B("text_adapt",1), I("text_weight",400), B("liquid_glass",0), I("liquid_strength",60), A("liquid_on","taskbar|start|tiles|titlebar|quick"), I("glass_blur_amt",0), B("reveal_auto",0), I("anim_speed",150), I("anim_fps",60), S("anim_ease","smooth"), I("skin_alpha",100), I("start_alpha",100), I("list_bg_alpha",0), I("tiles_bg_alpha",0), I("rail_bg_alpha",100),
+    I("window_alpha",100), I("quick_cols",4), I("quick_rows",3), S("round_method","alpha"), S("shuf_icon_tiles",""), S("shuf_icon_list",""), A("quick_items","a:set|a:edit|a:desk|a:show|a:win|a:task|a:run|t:glass|t:ui_pills|t:bar_autohide|a:backup|a:fix"), B("start_attach",0), S("text_color_bar",""), S("text_color_start",""), S("text_color_title",""), B("text_adapt",1), I("text_weight",400), B("liquid_glass",0), I("liquid_strength",60), A("liquid_on","taskbar|start|tiles|titlebar|quick"), I("glass_blur_amt",0), B("reveal_auto",0), I("anim_speed",150), I("anim_fps",60), S("anim_ease","smooth"), I("skin_alpha",100), I("start_alpha",100), I("list_bg_alpha",0), I("tiles_bg_alpha",0), I("rail_bg_alpha",100),
     S("avatar_shape","circle"), I("avatar_border",0), S("avatar_border_color",""), S("user_font",""), I("user_font_size",0), B("user_bold",0),
     I("bar_length",100), S("bar_bg_image",""), S("bar_bg_mode","fill"), I("bar_bg_alpha",100), I("bar_bg_dy",0), I("search_h_bar",0), S("widget_text_color",""),
     I("run_line_th",3), S("run_line_mode","app"), S("run_line_color",""), I("run_line_seed",1), B("tb_ungroup",0),
@@ -64,7 +64,7 @@ static const Def DEFAULTS[] = {
     O("app_usage"), A("app_recent",""), A("start_apps",""),
     A("start_pins","explorer.exe|control.exe|cmd.exe|taskmgr.exe|regedit.exe|notepad.exe"),
     A("pane_items","documents|pictures|music|computer|controlpanel|run"),
-    O("pane_custom"), S("user_name","User"), S("user_photo",""),
+    O("pane_custom"), S("user_name","Monty"), S("user_photo",""),
     /* ---- animations ---- */
     B("animations",1), I("anim_ms",160),
     B("anim_bar_on",1), S("anim_bar_dir","auto"), I("anim_bar_ms",220),
@@ -158,6 +158,8 @@ int pill_on(void) { return cfg_bool("ui_pills") && cfg_target("pills_on", g_ui_t
 int icon_shape_active(void) { return cfg_target("icon_shape_on", g_ui_target); }
 int letter_active(void) { return cfg_bool("icon_letter") && cfg_target("letter_on", g_ui_target); }
 
+static int g_first_run;
+int cfg_first_run(void) { return g_first_run; }
 void cfg_load(void) {
     init_paths();
     json_free(g_cfg);
@@ -167,6 +169,7 @@ void cfg_load(void) {
 
     CreateDirectoryW(g_config_dir, NULL);
     char *text = read_file(g_config_path);
+    { static int once; if (!once) { once = 1; g_first_run = (text == NULL); } }          /* no config.json yet: a fresh install */
     JNode *data = text ? json_parse(text) : NULL;
     free(text);
     if (data && data->t == J_OBJ) {

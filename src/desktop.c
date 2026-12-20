@@ -192,7 +192,9 @@ static void item_menu(int idx) {
     const wchar_t *lab[64]; int id[64], fl[64], n = 0;
     #define ADD(i, t, f) do { lab[n] = (t); id[n] = (i); fl[n] = (f); n++; } while (0)
     if (strcmp(type, "widget")) ADD(1, L"Open", 0); ADD(2, lk ? L"Unlock this item" : L"Lock this item", 0); ADD(-1, NULL, 0);
-    ADD(3, L"Size: small icon", 0); { static wchar_t szl[26][24]; for (int k = 0; k < 26; k++) { int sa, sb; size_mode_parse(SIZE_MODES[k], &sa, &sb); _snwprintf(szl[k], 24, L"Size: %d x %d", sa, sb); ADD(30 + k, szl[k], 0); } }
+    if (!strcmp(type, "shortcut")) { ADD(-100 - 3, L"Size", 0); ADD(3, L"Small", 0); ADD(30, L"Normal", 0); ADD(31, L"Large", 0); }          /* an icon only needs a few sizes */
+    else { static wchar_t szl[8][24]; static const int pick[8] = { 0, 18, 10, 1, 2, 19, 11, 3 }; ADD(-100 - 9, L"Size", 0); ADD(3, L"Small", 0);
+        for (int k = 0; k < 8; k++) { int sa, sb; size_mode_parse(SIZE_MODES[pick[k]], &sa, &sb); _snwprintf(szl[k], 24, L"%d x %d", sa, sb); ADD(30 + pick[k], szl[k], 0); } }
     if (!strcmp(type, "widget") || !strcmp(type, "tile") || !strcmp(type, "image")) { ADD(-1, NULL, 0); ADD(11, L"More transparent (-10%)", 0); ADD(12, L"Less transparent (+10%)", 0); ADD(13, L"Fully transparent (0%)", 0); ADD(14, L"Fully visible (100%)", 0); }
     if (strcmp(type, "widget")) { ADD(7, !strcmp(type, "image") ? L"Change picture..." : L"Change icon...", 0); ADD(8, L"Pin to Start", 0); ADD(9, L"Add to tray", 0); } ADD(-1, NULL, 0); ADD(10, L"Remove from desktop", 0);
     #undef ADD
@@ -212,8 +214,8 @@ static void item_menu(int idx) {
 static void group_menu(void) {
     static wchar_t szl[26][24]; const wchar_t *lab[64]; int id[64], fl[64], n = 0; wchar_t head[48]; _snwprintf(head, 48, L"%d items selected", selcount());
     #define ADD(i, t, f) do { lab[n] = (t); id[n] = (i); fl[n] = (f); n++; } while (0)
-    ADD(0, head, MF_GRAYED); ADD(-1, NULL, 0); ADD(1, L"Lock selected", 0); ADD(2, L"Unlock selected", 0); ADD(-1, NULL, 0);
-    for (int k = 0; k < 26; k++) { int sa, sb; size_mode_parse(SIZE_MODES[k], &sa, &sb); _snwprintf(szl[k], 24, L"Size: %d x %d", sa, sb); ADD(20 + k, szl[k], 0); }
+    ADD(0, head, MF_GRAYED); ADD(-1, NULL, 0); ADD(1, L"Lock selected", 0); ADD(2, L"Unlock selected", 0); ADD(-1, NULL, 0); ADD(-100 - 26, L"Size", 0);
+    for (int k = 0; k < 26; k++) { int sa, sb; size_mode_parse(SIZE_MODES[k], &sa, &sb); _snwprintf(szl[k], 24, L"%d x %d", sa, sb); ADD(20 + k, szl[k], 0); }
     ADD(-1, NULL, 0); ADD(3, L"Remove selected", 0); ADD(4, L"Clear selection", 0); ADD(5, L"Select all", 0);
     #undef ADD
     int cmd = app_popup(g_w, lab, id, fl, n, TPM_RETURNCMD | TPM_RIGHTBUTTON, POPUP_CUR, POPUP_CUR); int cnt = count();

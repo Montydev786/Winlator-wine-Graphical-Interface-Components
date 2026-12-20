@@ -175,8 +175,13 @@ static int ghost_cfg(int kind, int *ms, const char **eff) { const char *d; retur
 static int want_bounce(const char *e) { return !strcmp(e, "pop") || cfg_bool("anim_bounce"); }
 static RECT bar_slot(HWND h) { RECT tb; if (!bar_entry_rect(h, &tb)) tb = bar_rect(); if (tb.right - tb.left < 24) tb.right = tb.left + 24; if (tb.bottom - tb.top < 24) tb.bottom = tb.top + 24; return tb; }
 
+static HWND g_fs_h; static DWORD g_fs_until;
+void anim_fs_tick(void) {
+    if (!g_fs_h) return; if (!IsWindow(g_fs_h) || !IsZoomed(g_fs_h) || (int)(GetTickCount() - g_fs_until) > 0 || !cfg_bool("reveal_auto")) { g_fs_h = NULL; return; }
+    RECT r; int sw, sh; screen_size(&sw, &sh); if (GetWindowRect(g_fs_h, &r) && (r.left != 0 || r.top != 0 || r.right - r.left != sw || r.bottom - r.top != sh)) SetWindowPos(g_fs_h, NULL, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE);
+}
 static void do_maximize(HWND h) {
-    ShowWindow(h, SW_MAXIMIZE);
+    ShowWindow(h, SW_MAXIMIZE); if (cfg_bool("reveal_auto")) { g_fs_h = h; g_fs_until = GetTickCount() + 1500; }
     if (cfg_bool("reveal_auto")) { int sw, sh; screen_size(&sw, &sh); SetWindowPos(h, NULL, 0, 0, sw, sh, SWP_NOZORDER | SWP_NOACTIVATE); }       /* reveal bar on: maximise covers the whole screen */
 }
 void anim_minimize(HWND h) {

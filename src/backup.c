@@ -78,26 +78,50 @@ static void unpack_strings(JNode *n, const wchar_t *root) {
         } else if (c->child) unpack_strings(c, root);
     }
 }
+/* The default backup: entries that point at the author's own programs (.lnk shortcuts) are left out of a first-run / reset restore. */
+static void strip_device(JNode *n) {
+    for (JNode *c = n->child, *prev = NULL; c; ) {
+        JNode *nx = c->next;
+        if (n->t == J_ARR && c->t == J_STR && c->s && (!strncmp(c->s, "@wsbk:shortcuts/", 16) || !strncmp(c->s, "@wsbk:desktop/", 14))) { if (prev) prev->next = nx; else n->child = nx; c->next = NULL; json_free(c); c = nx; continue; }
+        if (n->t == J_ARR && c->t == J_OBJ) { JNode *pa = json_get(c, "path"); if (pa && pa->s && (!strncmp(pa->s, "@wsbk:shortcuts/", 16) || !strncmp(pa->s, "@wsbk:desktop/", 14))) { if (prev) prev->next = nx; else n->child = nx; c->next = NULL; json_free(c); c = nx; continue; } }
+        if (c->child) strip_device(c);
+        prev = c; c = nx;
+    }
+}
+static int restore_buffer(const unsigned char *d, size_t sz, int defaults, int apply, int *nfiles) {
+    if (sz < 6 || memcmp(d, MAGIC, 6) != 0) return 0;
+    wchar_t root[MAX_PATH]; _snwprintf(root, MAX_PATH, L"%ls\\restored", g_config_dir); make_dirs(root); char *json = NULL; int files = 0; size_t pos = 6;
+    while (pos + 4 <= sz) {
+        unsigned nl = 0, len = 0; memcpy(&nl, d + pos, 4); pos += 4; if (nl == 0 || nl > 300 || pos + nl + 4 > sz) break; char name[320]; memcpy(name, d + pos, nl); name[nl] = 0; pos += nl;
+        memcpy(&len, d + pos, 4); pos += 4; if (pos + len > sz) break; const unsigned char *buf = d + pos; pos += len;
+        if (strstr(name, "..")) continue;
+        if (!strcmp(name, "config.json")) { json = (char *)malloc((size_t)len + 1); if (json) { memcpy(json, buf, len); json[len] = 0; } continue; }
+        if (defaults && (!strncmp(name, "shortcuts/", 10) || !strncmp(name, "desktop/", 8))) continue;
+        wchar_t dest[MAX_PATH], we[320]; w_from_utf8_buf(name, we, 320); for (wchar_t *p = we; *p; p++) if (*p == L'/') *p = L'\\';
+        if (!wcsncmp(we, L"desktop\\", 8)) { wchar_t base[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", base, MAX_PATH); if (n && n < MAX_PATH) _snwprintf(dest, MAX_PATH, L"%ls\\Desktop\\%ls", base, we + 8); else continue; }
+        else _snwprintf(dest, MAX_PATH, L"%ls\\%ls", root, we);
+        wchar_t dir[MAX_PATH]; lstrcpynW(dir, dest, MAX_PATH); wchar_t *sl = wcsrchr(dir, L'\\'); if (sl) { *sl = 0; make_dirs(dir); }
+        FILE *o = _wfopen(dest, L"wb"); if (o) { fwrite(buf, 1, len, o); fclose(o); files++; }
+    }
+    if (nfiles) *nfiles = files; if (!json) return 0;
+    JNode *cfg = json_parse(json); free(json); if (!cfg) return 0;
+    if (defaults) { strip_device(cfg); json_put(cfg, "user_name", json_str("Monty")); json_put(cfg, "user_photo", json_str("")); }       /* default user: Monty, picture = author.png */
+    unpack_strings(cfg, root); char *out = json_dump(cfg); int ok = 0;
+    if (out) { FILE *o = _wfopen(g_config_path, L"wb"); if (o) { fwrite(out, 1, strlen(out), o); fclose(o); ok = 1; } free(out); }
+    json_free(cfg); if (ok) { if (apply) app_reload(); else cfg_load(); } return ok;
+}
 void app_backup_restore(HWND owner) {
     wchar_t in[MAX_PATH]; if (!pick_path(owner, 0, in)) return;
     if (!app_confirm(owner, L"Restore backup", L"Restoring replaces your current settings with the backup. Continue?")) return;
-    FILE *f = _wfopen(in, L"rb"); char mg[6]; if (!f || fread(mg, 1, 6, f) != 6 || memcmp(mg, MAGIC, 6) != 0) { if (f) fclose(f); MessageBoxW(owner, L"This is not a WinShell backup file.", L"WinShell backup", MB_ICONERROR); return; }
-    wchar_t root[MAX_PATH]; _snwprintf(root, MAX_PATH, L"%ls\\restored", g_config_dir); make_dirs(root); char *json = NULL; int files = 0;
-    for (;;) {
-        unsigned nl = 0, sz = 0; if (fread(&nl, 4, 1, f) != 1 || nl == 0 || nl > 300) break; char name[320]; if (fread(name, 1, nl, f) != nl) break; name[nl] = 0; if (fread(&sz, 4, 1, f) != 1) break;
-        unsigned char *buf = (unsigned char *)malloc((size_t)sz + 1); if (!buf || fread(buf, 1, sz, f) != sz) { free(buf); break; } buf[sz] = 0;
-        if (strstr(name, "..")) { free(buf); continue; }
-        if (!strcmp(name, "config.json")) json = (char *)buf;
-        else {
-            wchar_t dest[MAX_PATH], we[320]; w_from_utf8_buf(name, we, 320); for (wchar_t *p = we; *p; p++) if (*p == L'/') *p = L'\\';
-            if (!wcsncmp(we, L"desktop\\", 8)) { wchar_t base[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", base, MAX_PATH); if (n && n < MAX_PATH) _snwprintf(dest, MAX_PATH, L"%ls\\Desktop\\%ls", base, we + 8); else { free(buf); continue; } }
-            else _snwprintf(dest, MAX_PATH, L"%ls\\%ls", root, we);
-            wchar_t dir[MAX_PATH]; lstrcpynW(dir, dest, MAX_PATH); wchar_t *sl = wcsrchr(dir, L'\\'); if (sl) { *sl = 0; make_dirs(dir); }
-            FILE *o = _wfopen(dest, L"wb"); if (o) { fwrite(buf, 1, sz, o); fclose(o); files++; } free(buf);
-        }
-    }
-    fclose(f);
-    if (json) { JNode *cfg = json_parse(json); if (cfg) { unpack_strings(cfg, root); char *out = json_dump(cfg); if (out) { FILE *o = _wfopen(g_config_path, L"wb"); if (o) { fwrite(out, 1, strlen(out), o); fclose(o); } free(out); } json_free(cfg);
-            app_reload(); wchar_t msg[160]; _snwprintf(msg, 160, L"Backup restored (%d files).", files); MessageBoxW(owner, msg, L"WinShell backup", MB_OKCANCEL | MB_TOPMOST); } free(json); }
-    else MessageBoxW(owner, L"The backup has no settings.", L"WinShell backup", MB_ICONERROR);
+    FILE *f = _wfopen(in, L"rb"); if (!f) { MessageBoxW(owner, L"Could not open the file.", L"WinShell backup", MB_ICONERROR); return; }
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET); unsigned char *buf = sz > 0 ? (unsigned char *)malloc((size_t)sz) : NULL;
+    size_t got = buf ? fread(buf, 1, (size_t)sz, f) : 0; fclose(f); int files = 0; int ok = buf && restore_buffer(buf, got, 0, 1, &files); free(buf);
+    if (ok) { wchar_t msg[160]; _snwprintf(msg, 160, L"Backup restored (%d files).", files); MessageBoxW(owner, msg, L"WinShell backup", MB_OKCANCEL | MB_TOPMOST); }
+    else MessageBoxW(owner, L"This is not a usable WinShell backup file.", L"WinShell backup", MB_ICONERROR);
+}
+/* the default settings and icons are built into the exe (resource 202 = assets\default.wsbk) */
+int app_default_restore(int apply) {
+    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(202), RT_RCDATA); if (!r) return 0;
+    HGLOBAL g = LoadResource(NULL, r); DWORD sz = SizeofResource(NULL, r); const void *p = LockResource(g); if (!p || !sz) return 0;
+    int files = 0; int ok = restore_buffer((const unsigned char *)p, sz, 1, apply, &files); log_write("Default settings %s (%d files)", ok ? "applied" : "FAILED", files); return ok;
 }

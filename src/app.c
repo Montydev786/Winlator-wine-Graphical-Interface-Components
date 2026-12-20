@@ -36,23 +36,11 @@ void app_run(const wchar_t *target, const wchar_t *params, int show) {
 typedef struct { wchar_t label[128]; int grayed, checked; } MenuItem;
 static MenuItem g_mi[128]; static int g_nmi; static HBRUSH g_menu_brush;
 
-int app_popup(HWND owner, const wchar_t **labels, const int *ids, const int *flags, int n,
-              UINT tpm_flags, int x, int y) {
-    HMENU m = CreatePopupMenu(); POINT pt; GetCursorPos(&pt); Theme th = app_theme(1);
-    if (g_menu_brush) DeleteObject(g_menu_brush);
-    g_menu_brush = CreateSolidBrush(th.bg);
-    MENUINFO mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi; mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS; mi.hbrBack = g_menu_brush; SetMenuInfo(m, &mi);
-    g_nmi = 0;
-    for (int i = 0; i < n && g_nmi < 128; i++) {
-        if (!labels[i]) { AppendMenuW(m, MF_SEPARATOR, 0, NULL); continue; }
-        MenuItem *it = &g_mi[g_nmi++]; lstrcpynW(it->label, labels[i], 128);
-        it->grayed = flags && (flags[i] & MF_GRAYED); it->checked = flags && (flags[i] & MF_CHECKED);
-        AppendMenuW(m, MF_OWNERDRAW | (it->grayed ? MF_GRAYED : 0), (UINT_PTR)ids[i], (LPCWSTR)it);
-    }
-    SetForegroundWindow(owner); g_menu_depth++;
-    int cmd = (int)TrackPopupMenu(m, tpm_flags, x == POPUP_CUR ? pt.x : x, y == POPUP_CUR ? pt.y : y, 0, owner, NULL);
-    g_menu_depth--; DestroyMenu(m);
-    return cmd;
+int menu_run(HWND owner, const wchar_t **labels, const int *ids, const int *flags, int n, int x, int y);
+int app_popup(HWND owner, const wchar_t **labels, const int *ids, const int *flags, int n, UINT tpm_flags, int x, int y) {
+    POINT pt; GetCursorPos(&pt); int cmd = menu_run(owner, labels, ids, flags, n, x == POPUP_CUR ? pt.x : x, y == POPUP_CUR ? pt.y : y);       /* scroll bar + cascading sub-menus */
+    if (!(tpm_flags & TPM_RETURNCMD) && cmd > 0) PostMessageW(owner, WM_COMMAND, (WPARAM)cmd, 0);
+    return (tpm_flags & TPM_RETURNCMD) ? cmd : 0;
 }
 
 LRESULT app_menu_msg(UINT msg, WPARAM wp, LPARAM lp, int *handled) {

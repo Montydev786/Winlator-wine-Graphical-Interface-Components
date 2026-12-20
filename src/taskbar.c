@@ -24,7 +24,7 @@ static int  g_tracking;
 static HWND g_flash[32]; static int g_nflash;
 static HWND g_hidden[MAX_WINS]; static int g_nhidden;
 static RECT g_orig_work; static int g_have_orig;
-static int  g_press; static wchar_t g_press_key[MAX_PATH]; static int g_press_x;
+static int  g_press; static wchar_t g_press_key[MAX_PATH]; static int g_press_x; static int g_burst;      /* >0: refresh the window list every 80 ms (a program just opened) */
 static int  g_drag; static wchar_t g_drag_key[MAX_PATH]; static int g_drag_dx, g_drag_x;
 static wchar_t g_clock_text[64];
 static HWND g_last_fg;
@@ -401,7 +401,7 @@ static void draw_entry(HDC dc, Entry *e, RECT r, int isz, const Theme *th, int l
         if (left_bar) g_fill(dc, R(r.left, v0, r.left + thick, v1), line_color(e)); else g_fill(dc, R(r.right - thick, v0, r.right, v1), line_color(e)); }
 }
 
-static void draw_clock(HDC dc, RECT r, const Theme *th) {
+static void draw_clock_inner(HDC dc, RECT r, const Theme *th) {
     format_clock(g_clock_text, 64);
     if (!bar_vertical()) {
         RECT calc = r; DrawTextW(dc, g_clock_text, -1, &calc, DT_CALCRECT | DT_CENTER | DT_NOPREFIX);
@@ -414,6 +414,20 @@ static void draw_clock(HDC dc, RECT r, const Theme *th) {
     while (*p) { int k = 0; while (*p && *p != L'\n' && k < 63) line[k++] = *p++; line[k] = 0; if (*p == L'\n') p++;
         g_text(dc, line, R(r.left, y, r.right, y + lh), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, ta(th, th->text)); y += lh; }
     SelectObject(dc, o);
+}
+static void draw_clock(HDC dc, RECT r, const Theme *th) {
+    HFONT fitf = NULL; HGDIOBJ orig = NULL;
+    if (!bar_vertical()) {                                              /* automatic size: smaller text until time + date fit the box (any alignment / position) */
+        format_clock(g_clock_text, 64);
+        for (int sz = cfg_int("font_size"); sz > 8; sz--) {
+            RECT t = r; DrawTextW(dc, g_clock_text, -1, &t, DT_CALCRECT | DT_CENTER | DT_NOPREFIX);
+            if (t.right - t.left <= r.right - r.left - px(4) && t.bottom - t.top <= r.bottom - r.top - px(2)) break;
+            wchar_t fn[64]; w_from_utf8_buf(cfg_str("font")[0] ? cfg_str("font") : "Segoe UI", fn, 64);
+            HFONT nf = CreateFontW(-px(sz - 1), 0, 0, 0, cfg_int("text_weight"), 0, 0, 0, 1, 0, 0, 5, 0, fn); HGDIOBJ prev = SelectObject(dc, nf); if (!orig) orig = prev; if (fitf) DeleteObject(fitf); fitf = nf;
+        }
+    }
+    draw_clock_inner(dc, r, th);
+    if (orig) { SelectObject(dc, orig); DeleteObject(fitf); }
 }
 
 static void draw(HDC dc, int W, int H) {
@@ -695,6 +709,7 @@ static void fast_tick(void) {
     if (!g_bar_hwnd) return;
     if (g_fast % 4 == 0 && tray_refresh()) bar_invalidate();
     if (g_fast % 5 == 0) reveal_tick();
+    if (g_burst > 0 && g_fast % 2 == 0) { g_burst--; bar_refresh(0); bar_invalidate(); skin_scan_burst(); }
     if (g_fast % 10 == 0) anim_prehide_tick();                                          /* keep the reveal bar above full-screen windows */
     if (g_fast % 75 == 0) { HWND f = GetForegroundWindow(); if (f && f != g_bar_hwnd && IsWindow(f) && !IsIconic(f) && is_task_window(f)) thumb_note(f); }
     DWORD now = GetTickCount();
@@ -767,6 +782,7 @@ static LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         UINT event = (UINT)(wp & 0x7FFF);
         if (wp == 0x8006) flash_add((HWND)lp); else if (event == 4) flash_del((HWND)lp);
         else if (event == 1 && g_npending < 16) { anim_prehide((HWND)lp); g_pending[g_npending] = (HWND)lp; g_pending_t[g_npending++] = GetTickCount(); }
+        if (event == 1 || event == 4) { g_burst = 16; skin_scan_burst(); }
         g_need_hard = 1; skin_sync_all(); bar_refresh(event == 6); bar_invalidate(); return 0;
     }
     int hd; LRESULT mr;

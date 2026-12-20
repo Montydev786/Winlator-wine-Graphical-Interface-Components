@@ -143,10 +143,9 @@ static void geometry(Geo *g) {
         }
         if (g->has_pane) { g->title = R(g->pane.left + px(12), g->pane.top + px(6), g->pane.right - px(8), g->pane.top + px(38)); g->sw = R(g->pane.right - px(40), g->pane.top + px(6), g->pane.right - px(8), g->pane.top + px(38)); }
         /* rail items: packed from the start, power at the far end */
-        int n = 0, cell = rail; int order[6] = { 0, 1, 2, 3, 4, 5 };
-        for (int k = 0; k < 6; k++) { int i = order[k]; int visible = el_show(RAIL_EL[i]); int pos;
-            if (!visible) continue;
-            if (i == 5) pos = (g->vrail ? g->rail.bottom : g->rail.right) - cell - px(2); else { pos = n * cell; n++; }
+        int cell = rail, shown = 0, kk = 0; for (int i = 1; i <= 5; i++) if (el_show(RAIL_EL[i])) shown++;         /* all buttons sit right above the power button; only "collapse the app list" stays at the start */
+        int far_ = g->vrail ? g->rail.bottom : g->rail.right, base = far_ - shown * cell - px(2);
+        for (int i = 0; i < 6; i++) { if (!el_show(RAIL_EL[i])) continue; int pos = i == 0 ? 0 : base + (kk++) * cell;
             g->ri[i] = g->vrail ? R(g->rail.left, pos, g->rail.right, pos + cell) : R(pos, g->rail.top, pos + cell, g->rail.bottom); }
     } else if (g->mode == LY_TWOCOL) {
         g->has_list = list_on(); g->has_pane = pane_on(); int lw = g->has_pane ? listw : W; int foot = px(48);
@@ -170,7 +169,7 @@ static void geometry(Geo *g) {
     if (!el_show(E_SM_USER)) g->user = R(0, 0, 0, 0); if (!el_show(E_SM_ADD)) g->add = R(0, 0, 0, 0);
     if (!el_show(E_SM_SEARCH) || cfg_bool("start_search_in_bar")) g->has_search = 0;
     if (!el_show(E_SM_SWITCH)) g->sw = R(0, 0, 0, 0);
-    if (g->sw.right > g->sw.left && g->has_pane) { g->shufb = R(g->sw.left - px(36), g->sw.top, g->sw.left - px(4), g->sw.bottom); g->shufl = R(g->sw.left - px(72), g->sw.top, g->sw.left - px(40), g->sw.bottom); }
+    if (g->sw.right > g->sw.left && g->has_pane) { g->shufb = R(g->sw.left - px(36), g->sw.top, g->sw.left - px(4), g->sw.bottom); if (!strcmp(cfg_str("list_view"), "tiles")) g->shufl = R(g->sw.left - px(72), g->sw.top, g->sw.left - px(40), g->sw.bottom); }
     if (g->user.right > g->user.left) offs(E_SM_USER, &g->user); if (g->add.right > g->add.left) offs(E_SM_ADD, &g->add);
     if (g->has_search || g->search.right > g->search.left) offs(E_SM_SEARCH, &g->search);
     if (g->sw.right > g->sw.left) offs(E_SM_SWITCH, &g->sw);
@@ -423,8 +422,8 @@ static void draw_avatar(HDC dc, RECT r, const Theme *th) {
     int s = r.right - r.left < r.bottom - r.top ? r.right - r.left : r.bottom - r.top; int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2; RECT a = R(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2);
     const char *shp = cfg_str("avatar_shape"); int sq = !strcmp(shp, "square"), rd = !strcmp(shp, "rounded"), rad = s / 4;
     HRGN rgn = sq ? CreateRectRgn(a.left, a.top, a.right + 1, a.bottom + 1) : (rd ? CreateRoundRectRgn(a.left, a.top, a.right + 1, a.bottom + 1, rad, rad) : CreateEllipticRgn(a.left, a.top, a.right + 1, a.bottom + 1));
-    wchar_t ph[MAX_PATH]; w_from_utf8_buf(cfg_str("user_photo"), ph, MAX_PATH); SelectClipRgn(dc, rgn); g_fill(dc, a, th->accent);
-    if (ph[0]) img_draw(dc, ph, a, 0, 0);
+    wchar_t ph[MAX_PATH]; w_from_utf8_buf(cfg_str("user_photo"), ph, MAX_PATH); if (!ph[0]) about_author_path(ph); SelectClipRgn(dc, rgn); g_fill(dc, a, th->accent);
+    if (ph[0]) img_cover(dc, ph, a, 100);
     else { wchar_t un[64]; w_from_utf8_buf(cfg_str("user_name"), un, 64); wchar_t init[2] = { un[0] ? (wchar_t)towupper(un[0]) : L'U', 0 }; HFONT f = CreateFontW(-(s * 45 / 100), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, L"Segoe UI"); HGDIOBJ o = SelectObject(dc, f); g_text(dc, init, a, DT_CENTER | DT_VCENTER | DT_SINGLELINE, RGB(255, 255, 255)); SelectObject(dc, o); DeleteObject(f); }
     SelectClipRgn(dc, NULL); DeleteObject(rgn);
     int bt = px(cfg_int("avatar_border")); if (cfg_int("avatar_border") > 0) {                       /* border thickness */
@@ -519,6 +518,10 @@ static void draw_tiles(HDC dc, const Geo *g, const Theme *th, int glass) {
     SelectClipRgn(dc, NULL); DeleteObject(rgn);
 }
 
+static void draw_shuf(HDC dc, RECT r, const char *key, int glyph, const Theme *th) {        /* your own icon image, or the dice */
+    RECT q = sq(r, 62); if (cfg_str(key)[0]) { wchar_t w[MAX_PATH]; w_from_utf8_buf(cfg_str(key), w, MAX_PATH); if (img_draw(dc, w, q, IA(th, th->text), 0)) return; }
+    glyph_draw(glyph, dc, q, IA(th, th->text));
+}
 static void draw_tile_ghost(HDC dc, const Theme *th) {                    /* the tile that is being dragged follows the pointer */
     int w = cell_w(), h = cell_h(); for (int i = 0; i < g_ntiles; i++) if (g_tiles[i].sw >= 0 && !wcscmp(g_tiles[i].path, g_tdrag_src)) { w = g_tiles[i].r.right - g_tiles[i].r.left; h = g_tiles[i].r.bottom - g_tiles[i].r.top; }
     if (g_tdrop >= 0 && g_tdrop < g_ntiles) { RECT r = tile_screen(&g_tiles[g_tdrop]); g_frame(dc, r, th->accent, 3); }
@@ -552,8 +555,8 @@ static void draw(HDC dc, int W, int H) {
         if (both) { draw_tiles(dc, &g, &th, glass); draw_links(dc, &g, &th, glass); } else if (links) draw_links(dc, &g, &th, glass); else draw_tiles(dc, &g, &th, glass);
         if (g_tdrag_on) draw_tile_ghost(dc, &th);
     } else if (g.mode == LY_GRID && show_rows(&g)) { HGDIOBJ o = SelectObject(dc, g_font_big); g_text(dc, g_query[0] ? L"Search results" : L"All apps", g.title, DT_VCENTER | DT_SINGLELINE, th.text); SelectObject(dc, o); }
-    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); glyph_draw(G_DICE, dc, sq(g.shufb, 62), IA(&th, th.text)); }
-    if (g.shufl.right > g.shufl.left) { if (g_hover_kind == HK_SHUFL) hl(dc, g.shufl, glass, &th); glyph_draw(G_DICE3, dc, sq(g.shufl, 62), IA(&th, th.text)); }
+    if (g.shufb.right > g.shufb.left) { if (g_hover_kind == HK_SHUF) hl(dc, g.shufb, glass, &th); draw_shuf(dc, g.shufb, "shuf_icon_tiles", G_DICE, &th); }
+    if (g.shufl.right > g.shufl.left) { if (g_hover_kind == HK_SHUFL) hl(dc, g.shufl, glass, &th); draw_shuf(dc, g.shufl, "shuf_icon_list", G_DICE3, &th); }
     if (g.sw.right > g.sw.left && g.has_pane) { if (g_hover_kind == HK_SW) hl(dc, g.sw, glass, &th); el_draw(dc, E_SM_SWITCH, sq(g.sw, 62), th.text, G_SWITCH); }
     for (int k = 0; k < 2; k++) if (g.tx[k].right > g.tx[k].left) { const char *id = k ? "stx2" : "stx1"; HGDIOBJ o2 = SelectObject(dc, g_text_font(id)); g_text(dc, g_text_str(id), g.tx[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX, SA(&th, g_text_color(id, th.text))); SelectObject(dc, o2); }
     if (g.modeb.right > g.modeb.left) { int on = cfg_bool("full_desktop"); if (g_hover_kind == HK_MODE || on) hl(dc, g.modeb, glass, &th); el_draw(dc, E_SM_MODE, sq(g.modeb, 62), IA(&th, on ? th.accent : th.text), G_DESK); }
@@ -671,8 +674,8 @@ static void item_menu(int kind, const wchar_t *path) {
     if (pb) for (JNode *c = pb->child; c; c = c->next) { wchar_t p[MAX_PATH], pe[MAX_PATH], pk[MAX_PATH]; w_from_utf8_buf(c->s, p, MAX_PATH); exe_for(p, pe, MAX_PATH); app_key(pe, pk, MAX_PATH); if (!wcscmp(pk, key)) pinned_bar = 1; }
     const wchar_t *lab[64]; int id[64], fl[64], n = 0;
     #define ADD(i, t, f) do { lab[n] = (t); id[n] = (i); fl[n] = (f); n++; } while (0)
-    ADD(1, L"Open", 0); ADD(2, pinned_start ? L"Unpin from Start" : L"Pin to Start", 0); ADD(3, pinned_bar ? L"Unpin from taskbar" : L"Pin to taskbar", 0); ADD(6, L"Add to tray", 0); ADD(4, L"Open file location", 0);
-    static wchar_t szl[26][24]; if (kind == HK_TILE || (kind == HK_APP && !strcmp(cfg_str("list_view"), "tiles"))) { ADD(-1, NULL, 0); int a2, b2; size_mode_parse(cur, &a2, &b2); for (int k = 0; k < 26; k++) { int sa, sb; size_mode_parse(SIZE_MODES[k], &sa, &sb); _snwprintf(szl[k], 24, L"Size: %d x %d", sa, sb); ADD(20 + k, szl[k], (sa == a2 && sb == b2) ? MF_CHECKED : 0); } }
+    ADD(1, L"Open", 0); ADD(2, pinned_start ? L"Unpin from Start" : L"Pin to Start", 0); ADD(3, pinned_bar ? L"Unpin from taskbar" : L"Pin to taskbar", 0); ADD(6, L"Add to tray", 0); ADD(4, L"Open file location", 0); ADD(9, L"Add to desktop (shortcut)", 0);
+    static wchar_t szl[26][24]; if (kind == HK_TILE || (kind == HK_APP && !strcmp(cfg_str("list_view"), "tiles"))) { ADD(-1, NULL, 0); int a2, b2; size_mode_parse(cur, &a2, &b2); ADD(-100 - 26, L"Size", 0); for (int k = 0; k < 26; k++) { int sa, sb; size_mode_parse(SIZE_MODES[k], &sa, &sb); _snwprintf(szl[k], 24, L"%d x %d", sa, sb); ADD(20 + k, szl[k], (sa == a2 && sb == b2) ? MF_CHECKED : 0); } }
     ADD(-1, NULL, 0); ADD(7, L"Change icon (image)...", 0); ADD(8, L"Reset icon", 0);
     if (custom) ADD(5, L"Remove from this list", 0);
     int cmd = app_popup(g_hwnd, lab, id, fl, n, TPM_RETURNCMD | TPM_RIGHTBUTTON, POPUP_CUR, POPUP_CUR);
@@ -683,6 +686,7 @@ static void item_menu(int kind, const wchar_t *path) {
     else if (cmd == 5) { list_toggle("start_apps", path); scan(); build_rows(); }
     else if (cmd == 6) tray_add_app(path);
     else if (cmd >= 20 && cmd <= 45) { char *k = utf8_from_w(path); json_put(sizes, k, json_str(SIZE_MODES[cmd - 20])); free(k); app_save(); }
+    else if (cmd == 9) { desktop_add_shortcut(path, "shortcut"); app_save(); }
     else if (cmd == 7) { char img[320]; if (pick_image_file(g_hwnd, img, 320)) icon_override_set(path, img); }
     else if (cmd == 8) icon_override_set(path, "");
     invalidate();
