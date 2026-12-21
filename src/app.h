@@ -355,6 +355,7 @@ void sys_shuffle(void);
 void desktop_shuffle(int tiles);
 void fm_open(const wchar_t *path);              /* open a folder in the default file manager (FileAngel, else Wine's explorer) */
 int  fm_exe(wchar_t *out, int n);               /* path of FileAngel.exe, 0 if it is not installed */
+void fm_pin_migrate(void);                      /* taskbar pins: explorer.exe -> FileAngel.exe */
 int  fm_wants(const wchar_t *target);           /* is `target` (explorer.exe / a folder) something the file manager should open? */
 
 /* quick.c */

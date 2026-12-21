@@ -478,7 +478,7 @@ static void face_any(HDC dc, RECT r, const FaceCtx *x, COLORREF c, int hot) { if
 
 #define MAX_FLIP 160
 #define MAX_TOV  512
-typedef struct { int list; wchar_t path[MAX_PATH]; DWORD t0; COLORREF from, to; int style; } Flip;       /* style 0 card flip, 1 cube rotate */
+typedef struct { int list; wchar_t path[MAX_PATH]; DWORD t0; COLORREF from, to; int style, dir, swap; wchar_t bpath[MAX_PATH], bname[128]; } Flip;   /* style 0 card flip, 1 cube; dir 0 right 1 left 2 down 3 up; swap 0 no, 1 / 2 = the two tiles that exchange places */
 typedef struct { int list; wchar_t path[MAX_PATH]; COLORREF col; } TOv;                                    /* colour a tile has after it was flipped (until the panel is closed) */
 static Flip g_flip[MAX_FLIP]; static int g_nflip; static TOv g_tov[MAX_TOV]; static int g_ntov;
 static int tov_find(int list, const wchar_t *p) { for (int i = 0; i < g_ntov; i++) if (g_tov[i].list == list && !wcscmp(g_tov[i].path, p)) return i; return -1; }
@@ -493,37 +493,60 @@ static int flip_ms(void) { int ms = cfg_int("tile_flip_ms"); return ms < 200 ? 2
 static int flip_state(int list, const wchar_t *path, double *p, Flip **out) {
     int k = flip_idx(list, path); if (k < 0) return 0; Flip *f = &g_flip[k]; *out = f; int el = (int)(GetTickCount() - f->t0), ms = flip_ms();
     if (el < 0) return 1;
-    if (el >= ms) { tov_set(list, path, f->to); g_flip[k] = g_flip[--g_nflip]; return 0; }
+    if (el >= ms) { if (f->swap) { *p = 1.0; return 2; } tov_set(list, path, f->to); g_flip[k] = g_flip[--g_nflip]; return 0; }          /* swapping tiles stay until the timer has exchanged their places */
     *p = (double)el / ms; return 2;
 }
-static void flip_prune(void) {
-    int ms = flip_ms(); for (int i = g_nflip - 1; i >= 0; i--) if ((int)(GetTickCount() - g_flip[i].t0) >= ms) { tov_set(g_flip[i].list, g_flip[i].path, g_flip[i].to); g_flip[i] = g_flip[--g_nflip]; }
+static void swap_apply(int list, const wchar_t *a, const wchar_t *b) {                 /* the two app tiles really exchange places */
+    if (!list) {
+        JNode *pins = cfg_node("start_pins"); if (!pins || pins->t != J_ARR) return; char *ua = utf8_from_w(a), *ub = utf8_from_w(b); JNode *na = NULL, *nb = NULL;
+        for (JNode *c = pins->child; c; c = c->next) if (c->s) { if (!na && !strcmp(c->s, ua)) na = c; else if (!nb && !strcmp(c->s, ub)) nb = c; }
+        if (na && nb) { char *t = na->s; na->s = nb->s; nb->s = t; app_save(); } free(ua); free(ub);
+    } else {
+        int ia = -1, ib = -1; for (int i = 0; i < g_nrows; i++) if (g_rows[i].kind == 1) { if (ia < 0 && !wcscmp(g_rows[i].path, a)) ia = i; else if (ib < 0 && !wcscmp(g_rows[i].path, b)) ib = i; }
+        if (ia >= 0 && ib >= 0) { Row t = g_rows[ia]; g_rows[ia] = g_rows[ib]; g_rows[ib] = t; }
+    }
 }
-static void cube_part(HDC dc, RECT r, HDC src, int w, int h, int x0, int x1, double hl, double hr) {            /* one face of the cube: vertical strips, a little perspective */
-    int dw = x1 - x0; if (dw < 1) return; int step = dw > 80 ? 3 : 2;
-    for (int x = x0; x < x1; x += step) {
-        int xe = x + step > x1 ? x1 : x + step; double t = (double)((x + xe) / 2 - x0) / dw; int hh = (int)(h * (hl + (hr - hl) * t)); if (hh < 2) hh = 2;
-        int sx = (int)((double)(x - x0) * w / dw), sx2 = (int)((double)(xe - x0) * w / dw); if (sx2 <= sx) sx2 = sx + 1; if (sx2 > w) sx2 = w; if (sx >= w) sx = w - 1;
-        StretchBlt(dc, r.left + x, r.top + (h - hh) / 2, xe - x, hh, src, sx, 0, sx2 - sx, h, SRCCOPY);
+static void flip_remove(int k) { g_flip[k] = g_flip[--g_nflip]; }
+static void flip_prune(void) {
+    int ms = flip_ms();
+    for (int i = g_nflip - 1; i >= 0; i--) {
+        if (i >= g_nflip || (int)(GetTickCount() - g_flip[i].t0) < ms) continue; Flip f = g_flip[i];
+        if (f.swap == 1) { swap_apply(f.list, f.path, f.bpath); tov_set(f.list, f.path, f.from); tov_set(f.list, f.bpath, f.to); flip_remove(i);
+            for (int j = g_nflip - 1; j >= 0; j--) if (g_flip[j].swap == 2 && g_flip[j].list == f.list && !wcscmp(g_flip[j].path, f.bpath)) { flip_remove(j); break; } }
+        else if (f.swap == 2) { int has = 0; for (int j = 0; j < g_nflip; j++) if (g_flip[j].swap == 1 && g_flip[j].list == f.list && !wcscmp(g_flip[j].bpath, f.path)) has = 1; if (!has) flip_remove(i); }   /* its partner has already swapped */
+        else { tov_set(f.list, f.path, f.to); flip_remove(i); }
+    }
+}
+/* one face of the cube: strips along the turning direction, a little perspective (f0 at a0 ... f1 at a1) */
+static void cube_part(HDC dc, RECT r, HDC src, int w, int h, int a0, int a1, double f0, double f1, int vert) {
+    int len = a1 - a0; if (len < 1) return; int whole = vert ? h : w, other = vert ? w : h; int step = len > 80 ? 3 : 2;
+    for (int a = a0; a < a1; a += step) {
+        int ae = a + step > a1 ? a1 : a + step; double t = (double)((a + ae) / 2 - a0) / len; int oo = (int)(other * (f0 + (f1 - f0) * t)); if (oo < 2) oo = 2;
+        int s0 = (int)((double)(a - a0) * whole / len), s1 = (int)((double)(ae - a0) * whole / len); if (s1 <= s0) s1 = s0 + 1; if (s1 > whole) s1 = whole; if (s0 >= whole) s0 = whole - 1;
+        if (!vert) StretchBlt(dc, r.left + a, r.top + (h - oo) / 2, ae - a, oo, src, s0, 0, s1 - s0, h, SRCCOPY);
+        else       StretchBlt(dc, r.left + (w - oo) / 2, r.top + a, oo, ae - a, src, 0, s0, w, s1 - s0, SRCCOPY);
     }
 }
 static void flip_draw(HDC dc, RECT r, const FaceCtx *x, const Flip *f, double p) {
-    int w = r.right - r.left, h = r.bottom - r.top; if (w < 6 || h < 6) { face_any(dc, r, x, f->to, 0); return; }
+    int w = r.right - r.left, h = r.bottom - r.top; FaceCtx xb = *x; if (f->swap) { xb.name = f->bname; xb.ic = icon_for_file(f->bpath); }       /* the new face shows the other app */
+    if (w < 6 || h < 6) { face_any(dc, r, &xb, f->to, 0); return; }
     void *b1 = NULL, *b2 = NULL; HBITMAP bA = g_dib(dc, w, h, &b1), bB = g_dib(dc, w, h, &b2);
-    if (!bA || !bB) { if (bA) DeleteObject(bA); if (bB) DeleteObject(bB); face_any(dc, r, x, p < 0.5 ? f->from : f->to, 0); return; }
+    if (!bA || !bB) { if (bA) DeleteObject(bA); if (bB) DeleteObject(bB); if (p < 0.5) face_any(dc, r, x, f->from, 0); else face_any(dc, r, &xb, f->to, 0); return; }
     HDC mA = CreateCompatibleDC(dc), mB = CreateCompatibleDC(dc); HGDIOBJ oA = SelectObject(mA, bA), oB = SelectObject(mB, bB); RECT z = { 0, 0, w, h };
     BitBlt(mA, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); BitBlt(mB, 0, 0, w, h, dc, r.left, r.top, SRCCOPY);             /* the panel behind the tile, so glass tiles blend correctly */
     SetBkMode(mA, TRANSPARENT); SetBkMode(mB, TRANSPARENT); HGDIOBJ fA = SelectObject(mA, g_font), fB = SelectObject(mB, g_font);
-    face_any(mA, z, x, f->from, 0); face_any(mB, z, x, f->to, 0);
-    double e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);                                                       /* ease in-out */
+    face_any(mA, z, x, f->from, 0); face_any(mB, z, &xb, f->to, 0);
+    double e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p); int vert = f->dir >= 2;                                 /* ease in-out; dir 0 right, 1 left, 2 down, 3 up */
     SetStretchBltMode(dc, COLORONCOLOR);
-    if (f->style == 0) {                                                                                               /* card flip: turns around its vertical middle line */
+    if (f->style == 0) {                                                                                               /* card flip around the vertical (left/right) or horizontal (up/down) middle line */
         double sc = fabs(cos(e * 3.14159265358979)); HDC src = e < 0.5 ? mA : mB; g_alpha(src, z, RGB(0, 0, 0), (int)((1.0 - sc) * 110));
-        int dw = (int)(w * sc); if (dw < 2) dw = 2; int dh = (int)(h * (0.88 + 0.12 * sc)); StretchBlt(dc, r.left + (w - dw) / 2, r.top + (h - dh) / 2, dw, dh, src, 0, 0, w, h, SRCCOPY);
-    } else {                                                                                                           /* cube: the old face turns away, the new face turns in from the right */
-        double a = e * 1.57079632679490, c = cos(a), s = sin(a), k = 1.0 / (c + s); int wf = (int)(w * c * k + 0.5); double ed = 0.08 * sin(2 * a);
+        int dw = vert ? (int)(w * (0.88 + 0.12 * sc)) : (int)(w * sc), dh = vert ? (int)(h * sc) : (int)(h * (0.88 + 0.12 * sc)); if (dw < 2) dw = 2; if (dh < 2) dh = 2;
+        StretchBlt(dc, r.left + (w - dw) / 2, r.top + (h - dh) / 2, dw, dh, src, 0, 0, w, h, SRCCOPY);
+    } else {                                                                                                           /* cube: the old face turns away, the new face turns in from the chosen side */
+        double a = e * 1.57079632679490, c = cos(a), s = sin(a), k = 1.0 / (c + s); int whole = vert ? h : w, lf = (int)(whole * c * k + 0.5), ls = whole - lf; double ed = 0.08 * sin(2 * a), far_ = 1.0 - 2 * ed;
         g_alpha(mA, z, RGB(0, 0, 0), (int)(110 * s)); g_alpha(mB, z, RGB(0, 0, 0), (int)(110 * c));
-        cube_part(dc, r, mA, w, h, 0, wf, 1.0 - 2 * ed, 1.0); cube_part(dc, r, mB, w, h, wf, w, 1.0, 1.0 - 2 * ed);
+        if (f->dir == 0 || f->dir == 2) { cube_part(dc, r, mA, w, h, 0, lf, far_, 1.0, vert); cube_part(dc, r, mB, w, h, lf, whole, 1.0, far_, vert); }       /* new face from the right / bottom */
+        else                            { cube_part(dc, r, mB, w, h, 0, ls, far_, 1.0, vert); cube_part(dc, r, mA, w, h, ls, whole, 1.0, far_, vert); }       /* new face from the left / top */
     }
     SelectObject(mA, fA); SelectObject(mB, fB); SelectObject(mA, oA); SelectObject(mB, oB); DeleteDC(mA); DeleteDC(mB); DeleteObject(bA); DeleteObject(bB);
 }
@@ -672,29 +695,74 @@ static void start_layer(void) {
 }
 static void invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
 
-/* ---- automatic shuffle: a share of the visible tiles (settings: percent) flips to a new colour, card-flip or cube style.
- *      Pinned tiles, and the app list when it is shown in the tiles view. ---- */
+/* ---- shuffle of the tiles: a share of the visible tiles (settings: percent) flips - card flip or cube, fixed or random direction.
+ *      Pinned tiles, and the app list when it is shown in the tiles view. With "swap" on, pairs of same-size app tiles exchange their places. ---- */
+typedef struct { int list, idx; } Cand;
+static int collect_cands(Cand *cd, int cap, int which /* -1 both, 0 pinned tiles, 1 app list */) {
+    Geo g; geometry(&g); int n = 0;
+    if (which != 1 && g.has_pane && g.mode != LY_GRID && g_pane_style == 0 && !pane_links_only())
+        for (int i = 0; i < g_ntiles && n < cap; i++) { if (g_tiles[i].sw < 0) continue; RECT r = tile_screen(&g_tiles[i]); if (r.bottom > g.pane.top + px(44) && r.top < g.pane.bottom) { cd[n].list = 0; cd[n].idx = i; n++; } }
+    if (which != 0 && show_rows(&g) && g_rmode == 2) { RECT a = rows_area(&g);                                 /* the app list flips only in the tiles view */
+        for (int i = 0; i < g_nrows && n < cap; i++) { if (g_rows[i].kind != 1) continue; RECT q = g_rr[i]; OffsetRect(&q, a.left, a.top - g_scroll);
+            if (q.bottom > a.top && q.top < a.bottom) { cd[n].list = 1; cd[n].idx = i; n++; } } }
+    return n;
+}
+static const wchar_t *cand_path(const Cand *c) { return c->list ? g_rows[c->idx].path : g_tiles[c->idx].path; }
+static void cand_dims(const Cand *c, int *w, int *h) { RECT r = c->list ? g_rr[c->idx] : g_tiles[c->idx].r; *w = r.right - r.left; *h = r.bottom - r.top; }
+static int row_seg(int idx) { int s = 0; for (int i = 0; i < idx && i < g_nrows; i++) if (g_rows[i].kind != 1 && g_rows[i].kind != 2) s++; return s; }   /* the letter / group heading the row belongs to */
+static int cand_pair_ok(const Cand *a, const Cand *b) {
+    if (a->list != b->list) return 0; int w1, h1, w2, h2; cand_dims(a, &w1, &h1); cand_dims(b, &w2, &h2); if (w1 != w2 || h1 != h2) return 0;
+    return !a->list || row_seg(a->idx) == row_seg(b->idx);
+}
+static int pick_style(const char *st) { return !strcmp(st, "cube") ? 1 : (!strcmp(st, "mix") ? rand() % 2 : 0); }
+static int pick_dir(void) { return cfg_bool("tile_flip_random_dir") ? rand() % 4 : 0; }
+static Flip *flip_new(const Cand *c, COLORREF from, COLORREF to, int style, int dir, DWORD t0) {
+    if (g_nflip >= MAX_FLIP) return NULL; const wchar_t *path = cand_path(c); if (flip_idx(c->list, path) >= 0) return NULL;
+    Flip *f = &g_flip[g_nflip++]; memset(f, 0, sizeof *f); f->list = c->list; lstrcpynW(f->path, path, MAX_PATH); f->from = from; f->to = to; f->style = style; f->dir = dir; f->t0 = t0; return f;
+}
+static void flip_name(const Cand *c, wchar_t *o, int n) { if (c->list) lstrcpynW(o, g_rows[c->idx].name, n); else display_name(g_tiles[c->idx].path, o, n); }
 static void flip_round(void) {
     if (!cfg_bool("tile_shuffle") || !g_hwnd) return;
     const char *st = cfg_str("tile_flip_style");
-    if (!strcmp(st, "none")) { g_shuffle_seed++; invalidate(); return; }                      /* no animation: the colours just change */
-    Geo g; geometry(&g); Theme th = app_theme(0); srand(GetTickCount());
-    static struct { int list, idx; } cd[MAX_PINS + MAX_ROWS]; int n = 0;
-    if (g.has_pane && g.mode != LY_GRID && g_pane_style == 0 && !pane_links_only())
-        for (int i = 0; i < g_ntiles && n < MAX_PINS + MAX_ROWS; i++) { if (g_tiles[i].sw < 0) continue; RECT r = tile_screen(&g_tiles[i]); if (r.bottom > g.pane.top + px(44) && r.top < g.pane.bottom) { cd[n].list = 0; cd[n].idx = i; n++; } }
-    if (show_rows(&g) && g_rmode == 2) { RECT a = rows_area(&g);                                 /* the app list flips only in the tiles view */
-        for (int i = 0; i < g_nrows && n < MAX_PINS + MAX_ROWS; i++) { if (g_rows[i].kind != 1 && g_rows[i].kind != 2) continue; RECT q = g_rr[i]; OffsetRect(&q, a.left, a.top - g_scroll);
-            if (q.bottom > a.top && q.top < a.bottom) { cd[n].list = 1; cd[n].idx = i; n++; } } }
-    if (!n) return;
+    if (!strcmp(st, "none") && !cfg_bool("tile_swap")) { g_shuffle_seed++; invalidate(); return; }                      /* no animation: the colours just change */
+    static Cand cd[MAX_PINS + MAX_ROWS]; srand(GetTickCount()); Theme th = app_theme(0); int n = collect_cands(cd, MAX_PINS + MAX_ROWS, -1); if (!n) return;
     int pct = cfg_int("tile_flip_pct"); if (pct < 1) pct = 1; if (pct > 100) pct = 100; int cnt = (n * pct + 99) / 100; if (cnt > n) cnt = n;
-    for (int k = 0; k < cnt; k++) { int j = k + rand() % (n - k); int tl = cd[k].list, ti = cd[k].idx; cd[k].list = cd[j].list; cd[k].idx = cd[j].idx; cd[j].list = tl; cd[j].idx = ti; }
-    for (int k = 0; k < cnt && g_nflip < MAX_FLIP; k++) {
-        int list = cd[k].list, idx = cd[k].idx; const wchar_t *path = list ? g_rows[idx].path : g_tiles[idx].path; if (flip_idx(list, path) >= 0) continue;
-        HICON ic = icon_for_file(list && g_rows[idx].kind == 2 ? L"cmd.exe" : path); Flip *f = &g_flip[g_nflip++]; memset(f, 0, sizeof *f); f->list = list; lstrcpynW(f->path, path, MAX_PATH);
-        f->from = eff_color(list, idx, path, ic, &th);
-        f->to = (list && !cfg_bool("list_tile_random")) ? f->from : c_hsv(rand() % 360, 0.55 + (rand() % 30) / 100.0, 0.55 + (rand() % 35) / 100.0);
-        f->style = !strcmp(st, "cube") ? 1 : (!strcmp(st, "mix") ? rand() % 2 : 0); f->t0 = GetTickCount() + (DWORD)(rand() % 350);
+    for (int k = 0; k < cnt; k++) { int j = k + rand() % (n - k); Cand t = cd[k]; cd[k] = cd[j]; cd[j] = t; }
+    static int mate[MAX_PINS + MAX_ROWS]; for (int k = 0; k < cnt; k++) mate[k] = -1;
+    if (cfg_bool("tile_swap")) for (int i = 0; i < cnt; i++) { if (mate[i] >= 0) continue; for (int j = i + 1; j < cnt; j++) if (mate[j] < 0 && cand_pair_ok(&cd[i], &cd[j])) { mate[i] = j; mate[j] = i; break; } }
+    int randc = 0;
+    for (int k = 0; k < cnt; k++) {
+        if (mate[k] >= 0 && mate[k] < k) continue;                                                                       /* the second tile of a pair is handled with the first */
+        const Cand *c = &cd[k]; const wchar_t *path = cand_path(c); HICON ic = icon_for_file(path); COLORREF from = eff_color(c->list, c->idx, path, ic, &th);
+        int style = pick_style(st), dir = pick_dir(); DWORD t0 = GetTickCount() + (DWORD)(rand() % 350); (void)randc;
+        if (mate[k] >= 0) { const Cand *d = &cd[mate[k]]; const wchar_t *pb = cand_path(d); COLORREF fb = eff_color(d->list, d->idx, pb, icon_for_file(pb), &th);
+            Flip *fa = flip_new(c, from, fb, style, dir, t0); Flip *fd = fa ? flip_new(d, fb, from, style, dir, t0) : NULL;
+            if (fa && fd) { fa->swap = 1; fd->swap = 2; lstrcpynW(fa->bpath, pb, MAX_PATH); flip_name(d, fa->bname, 128); lstrcpynW(fd->bpath, path, MAX_PATH); flip_name(c, fd->bname, 128); }
+            else if (fa) flip_remove(g_nflip - 1);
+            continue; }
+        COLORREF to = (c->list && !cfg_bool("list_tile_random")) ? from : c_hsv(rand() % 360, 0.55 + (rand() % 30) / 100.0, 0.55 + (rand() % 35) / 100.0);
+        flip_new(c, from, to, style, dir, t0);
     }
+    if (g_nflip) SetTimer(g_hwnd, 6, 16, NULL);
+}
+/* dice buttons: the new sizes / colours appear with the flip animation (and, with swap on, the apps change places first) */
+static void tov_clear(int list) { for (int i = g_ntov - 1; i >= 0; i--) if (g_tov[i].list == list) g_tov[i] = g_tov[--g_ntov]; }
+static void flip_manual(int list) {
+    if (list ? strcmp(cfg_str("list_view"), "tiles") != 0 : 0) return;
+    static Cand cd[MAX_PINS + MAX_ROWS]; static COLORREF old[MAX_PINS + MAX_ROWS]; static wchar_t pth[MAX_PINS + MAX_ROWS][MAX_PATH];
+    Theme th = app_theme(0); srand(GetTickCount()); int n = collect_cands(cd, MAX_PINS + MAX_ROWS, list);
+    for (int i = 0; i < n; i++) { lstrcpynW(pth[i], cand_path(&cd[i]), MAX_PATH); old[i] = eff_color(list, cd[i].idx, pth[i], icon_for_file(pth[i]), &th); }
+    if (cfg_bool("tile_swap")) {                                                                                         /* the apps exchange places at random */
+        if (!list) { JNode *pins = cfg_node("start_pins"); if (pins && pins->t == J_ARR) { JNode *nd[MAX_PINS]; int m = 0; for (JNode *c = pins->child; c && m < MAX_PINS; c = c->next) { int v; const char *nm; if (c->s && !sp_kind(c->s, &v, &nm)) nd[m++] = c; }
+                for (int i = m - 1; i > 0; i--) { int j = rand() % (i + 1); char *t = nd[i]->s; nd[i]->s = nd[j]->s; nd[j]->s = t; } } }
+        else for (int i = g_nrows - 1; i > 0; i--) { if (g_rows[i].kind != 1) continue; int j = rand() % (i + 1); if (g_rows[j].kind == 1 && row_seg(i) == row_seg(j)) { Row t = g_rows[i]; g_rows[i] = g_rows[j]; g_rows[j] = t; } }
+    }
+    if (list) shuffle_list(); else shuffle_tiles();                                                                      /* new sizes + colours (also forgets the flip colours of that kind) */
+    tov_clear(list); for (int i = g_nflip - 1; i >= 0; i--) if (g_flip[i].list == list) flip_remove(i);
+    const char *st = cfg_str("tile_flip_style"); if (!strcmp(st, "none")) return;
+    for (int i = 0; i < n; i++) { Cand c = cd[i]; c.idx = -1;                                                           /* positions changed: find the tile again by its path */
+        if (list) { for (int k = 0; k < g_nrows; k++) if (g_rows[k].kind == 1 && !wcscmp(g_rows[k].path, pth[i])) { c.idx = k; break; } } else { for (int k = 0; k < g_ntiles; k++) if (!wcscmp(g_tiles[k].path, pth[i])) { c.idx = k; break; } }
+        if (c.idx < 0) continue; flip_new(&c, old[i], eff_color(list, c.idx, pth[i], icon_for_file(pth[i]), &th), pick_style(st), pick_dir(), GetTickCount() + (DWORD)(rand() % 300)); }
     if (g_nflip) SetTimer(g_hwnd, 6, 16, NULL);
 }
 
@@ -904,8 +972,8 @@ static LRESULT CALLBACK start_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case HK_USER: start_close(); settings_open_page("Startup and user"); break;
         case HK_SW: { const char *pm = cfg_str("start_pane"); cfg_set_str("start_pane", !strcmp(pm, "tiles") ? "links" : (!strcmp(pm, "links") ? "tl" : (!strcmp(pm, "tl") ? "lt" : "tiles"))); } g_tile_scroll = 0; app_save(); invalidate(); break;
         case HK_ALL: g_grid_all = !g_grid_all; build_rows(); invalidate(); break;
-        case HK_SHUF: shuffle_tiles(); app_save(); invalidate(); break;                                      /* dice 1: random sizes + colours of the tiles */
-        case HK_SHUFL: shuffle_list(); app_save(); invalidate(); break;                                     /* dice 2: random sizes + colours of the app list */
+        case HK_SHUF: flip_manual(0); app_save(); invalidate(); break;                                      /* dice 1: random sizes + colours of the tiles */
+        case HK_SHUFL: flip_manual(1); app_save(); invalidate(); break;                                     /* dice 2: random sizes + colours of the app list */
         case HK_MODE: start_close(); app_toggle_desktop(); break;
         }
         return 0; }

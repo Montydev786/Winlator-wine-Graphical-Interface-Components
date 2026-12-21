@@ -43,6 +43,14 @@ static int fm_launch(const wchar_t *target, const wchar_t *params) {
     if (path[0]) _snwprintf(arg, MAX_PATH + 16, L"--open \"%ls\"", path); else arg[0] = 0;
     return (INT_PTR)ShellExecuteW(NULL, L"open", fm, arg, NULL, SW_SHOWNORMAL) > 32;
 }
+void fm_pin_migrate(void) {
+    if (!cfg_bool("fm_use")) return; wchar_t fm[MAX_PATH]; if (!fm_exe(fm, MAX_PATH)) return;
+    JNode *pins = cfg_node("pinned"); if (!pins || pins->t != J_ARR) return; char *u = utf8_from_w(fm); if (!u) return;
+    for (JNode *c = pins->child; c; c = c->next) if (c->t == J_STR && c->s) { const char *b = strrchr(c->s, '\\'); b = b ? b + 1 : c->s; if (!_stricmp(b, "explorer.exe") || !_stricmp(b, "explorer")) { free(c->s); c->s = _strdup(u); } }
+    JNode *c = pins->child, *prev = NULL; int seen = 0;                    /* FileAngel only once in the list */
+    while (c) { JNode *nx = c->next; if (c->t == J_STR && c->s && !_stricmp(c->s, u) && seen++) { if (prev) prev->next = nx; else pins->child = nx; c->next = NULL; json_free(c); c = nx; continue; } prev = c; c = nx; }
+    free(u);
+}
 void fm_open(const wchar_t *path) { if (!fm_launch(L"explorer.exe", path)) ShellExecuteW(NULL, L"open", L"explorer.exe", path, NULL, SW_SHOWNORMAL); }
 
 void app_run(const wchar_t *target, const wchar_t *params, int show) {

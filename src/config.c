@@ -61,7 +61,7 @@ static const Def DEFAULTS[] = {
     B("start_search_in_bar",0), S("start_bg_image",""), I("start_opacity",100),
     B("start_show_recent",1), B("start_show_most_used",1), B("start_programs_mode",0),
     S("tile_color_mode","multi"), O("tile_sizes"), O("tile_colors"), B("tile_shuffle",0), I("tile_shuffle_seconds",8),
-    I("tile_flip_pct",50), S("tile_flip_style","card"), I("tile_flip_ms",800), B("list_tile_random",1), S("list_tile_color",""), O("list_tile_colors"),
+    I("tile_flip_pct",50), B("tile_flip_random_dir",1), B("tile_swap",0), S("tile_flip_style","card"), I("tile_flip_ms",800), B("list_tile_random",1), S("list_tile_color",""), O("list_tile_colors"),
     B("fm_use",1), S("fm_path",""),
     O("app_usage"), A("app_recent",""), A("start_apps",""),
     A("start_pins","explorer.exe|control.exe|cmd.exe|taskmgr.exe|regedit.exe|notepad.exe"),
@@ -162,7 +162,7 @@ int letter_active(void) { return cfg_bool("icon_letter") && cfg_target("letter_o
 
 static int g_first_run;
 int cfg_first_run(void) { return g_first_run; }
-void cfg_load(void) {
+static void cfg_load_raw(void) {
     init_paths();
     json_free(g_cfg);
     g_cfg = json_new(J_OBJ);
@@ -248,3 +248,6 @@ void cfg_reset(void) {
     for (size_t i = 0; i < sizeof(DEFAULTS) / sizeof(DEFAULTS[0]); i++) json_put(g_cfg, DEFAULTS[i].key, make_default(&DEFAULTS[i]));
     ensure_objects(); cfg_save();
 }
+
+/* every load: Explorer is replaced by FileAngel in the taskbar pins (when FileAngel is installed and used as the file manager) */
+void cfg_load(void) { cfg_load_raw(); fm_pin_migrate(); }
