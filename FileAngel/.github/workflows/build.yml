@@ -1,0 +1,227 @@
+name: Build FileAngel
+
+# Builds FileAngel_x86.exe / FileAngel_x64.exe and the Setup installers (FileAngel_Setup_x86.exe / _x64.exe) with MinGW-w64 and checks them.
+# Runs on every push (any branch), every pull request, every tag and by hand
+# (Actions tab > Build FileAngel > Run workflow).
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Find the source files
+        shell: bash
+        run: |
+          SRC=$(find . -type f -name winshell_fm.c -not -path './.git/*' | head -n 1)
+          if [ -z "$SRC" ]; then
+            echo "::error::winshell_fm.c was not found in this repository. Upload winshell_fm.c, app.rc and app.ico (see README, 'GitHub build')."
+            echo "Files in the repository:"; find . -not -path './.git/*' -type f | head -n 100
+            exit 1
+          fi
+          DIR=$(dirname "$SRC")
+          echo "Source folder: $DIR"
+          echo "BUILD_DIR=$DIR" >> "$GITHUB_ENV"
+          ls -l "$DIR"
+          # the developer picture (About > click for full size): Author.png anywhere in the repository is built into the exe
+          AUT=$(find . -type f -iname 'author.png' -not -path './.git/*' | head -n 1)
+          if [ -n "$AUT" ]; then
+            [ "$(readlink -f "$AUT")" = "$(readlink -f "$DIR/Author.png")" ] || cp "$AUT" "$DIR/Author.png"
+            echo "Author picture: $AUT"
+            echo "AUTHOR_DEF=-DHAVE_AUTHOR" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Author.png was not found in the repository - the About window shows a monogram until you add it (then re-run the build)."
+          fi
+          if [ ! -f "$DIR/app.rc" ] || [ ! -f "$DIR/app.ico" ]; then
+            echo "::warning::app.rc / app.ico not found next to winshell_fm.c - the exe will be built without its icon."
+          fi
+
+      - name: Install MinGW-w64 cross compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 binutils-mingw-w64-i686 binutils-mingw-w64-x86-64
+          i686-w64-mingw32-gcc --version | head -n 1
+          x86_64-w64-mingw32-gcc --version | head -n 1
+
+      - name: Build x86 and x64 programs
+        shell: bash
+        run: |
+          set -u -o pipefail
+          cd "$BUILD_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          OUTDIR="$GITHUB_WORKSPACE/out"
+          FLAGS="-std=gnu11 -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -municode -mwindows"
+          LIBS="-lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32 -lmsimg32 -lwinmm"
+
+          build() {  # $1 = compiler prefix, $2 = x86|x64
+            P="$1"; A="$2"; LOG="$OUTDIR/build_$A.log"; EXE="$OUTDIR/FileAngel_$A.exe"
+            : > "$LOG"
+            RES=""
+            if [ -f app.rc ] && [ -f app.ico ]; then
+              if "$P-windres" ${AUTHOR_DEF:-} app.rc -O coff -o "app_$A.o" 2>&1 | tee -a "$LOG" && [ -s "app_$A.o" ]; then
+                RES="app_$A.o"
+              else
+                echo "::warning::$A: icon resource failed to compile, building without icon" | tee -a "$LOG"
+              fi
+            fi
+            # 1) normal build   2) -O1 (in case the optimiser trips)   3) -O0   4) dynamic runtime as a last resort
+            for TRY in "-O2 -static" "-O1 -static" "-O0 -static" "-O1"; do
+              echo "=== $A: $P-gcc $TRY ===" | tee -a "$LOG"
+              rm -f "$EXE"
+              if "$P-gcc" $TRY -s $FLAGS winshell_fm.c $RES -o "$EXE" $LIBS 2>&1 | tee -a "$LOG" && [ -s "$EXE" ]; then
+                echo "$A: built with '$TRY'" | tee -a "$LOG"
+                return 0
+              fi
+            done
+            echo "::error::$A build failed - see the 'Compiler errors' summary below"
+            return 1
+          }
+
+          RC=0
+          build i686-w64-mingw32 x86 || RC=1
+          build x86_64-w64-mingw32 x64 || RC=1
+          ls -l "$OUTDIR"
+          exit $RC
+
+      - name: Build the Setup installers (x86 and x64)
+        shell: bash
+        run: |
+          set -u -o pipefail
+          cd "$BUILD_DIR"
+          OUTDIR="$GITHUB_WORKSPACE/out"
+          if [ ! -f setup.c ] || [ ! -f setup.rc ]; then
+            echo "::warning::setup.c / setup.rc not found next to winshell_fm.c - the Setup installers are not built."
+            exit 0
+          fi
+          # the x64 Setup stores both builds, the x86 Setup only the x86 build
+          cp "$OUTDIR/FileAngel_x86.exe" payload_x86.exe
+          cp "$OUTDIR/FileAngel_x64.exe" payload_x64.exe
+          FLAGS="-std=gnu11 -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -municode -mwindows"
+          LIBS="-lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32"
+          RC=0
+          # three installers: x86 (32-bit program only), x64 (64-bit program only) and x86_x64 (both programs; built as a 32-bit exe so it also starts on 32-bit Windows - the wizard installs the 64-bit program on 64-bit systems)
+          for PA in "i686-w64-mingw32 x86 -DONLY_X86" "x86_64-w64-mingw32 x64 -DONLY_X64" "i686-w64-mingw32 x86_x64 -DBOTH"; do
+            set -- $PA; P="$1"; A="$2"; XD="$3"; LOG="$OUTDIR/setup_$A.log"; EXE="$OUTDIR/FileAngel_Setup_$A.exe"; : > "$LOG"
+            "$P-windres" $XD setup.rc -O coff -o "setup_$A.o" 2>&1 | tee -a "$LOG"
+            if [ ! -s "setup_$A.o" ]; then echo "::error::Setup $A: resources failed to compile" | tee -a "$LOG"; RC=1; continue; fi
+            if "$P-gcc" -O2 -static -s $FLAGS setup.c "setup_$A.o" -o "$EXE" $LIBS 2>&1 | tee -a "$LOG" && [ -s "$EXE" ]; then
+              echo "Setup $A built: $(stat -c %s "$EXE") bytes" | tee -a "$LOG"
+            else
+              echo "::error::Setup $A build failed - see out/setup_$A.log"; RC=1
+            fi
+          done
+          rm -f payload_x86.exe payload_x64.exe
+          exit $RC
+
+      - name: Check the programs (type, window subsystem, DLL imports)
+        shell: bash
+        run: |
+          cd out
+          FAIL=0
+          for N in FileAngel_x86 FileAngel_x64 FileAngel_Setup_x86 FileAngel_Setup_x64 FileAngel_Setup_x86_x64; do
+            A=${N##*_}; case "$N" in *Setup_x86_x64) A=x86;; esac; EXE="$N.exe"
+            if [ ! -f "$EXE" ]; then case "$N" in *Setup*) echo "::warning::$EXE was not built"; continue;; *) echo "::error::$EXE missing"; FAIL=1; continue;; esac; fi
+            P=i686-w64-mingw32; [ "$A" = x64 ] && P=x86_64-w64-mingw32
+            echo "---- $EXE ($(stat -c %s "$EXE") bytes)"
+            file "$EXE"
+            "$P-objdump" -p "$EXE" | grep -E "^\s*(Subsystem|Magic)|DLL Name" || true
+            "$P-objdump" -p "$EXE" | grep -q "(Windows GUI)" || { echo "::error::$EXE is not a GUI program"; FAIL=1; }
+            # a correct static build only needs Windows' own DLLs
+            BAD=$("$P-objdump" -p "$EXE" | sed -n 's/.*DLL Name: //p' | grep -viE '^(kernel32|user32|gdi32|shell32|comdlg32|comctl32|ole32|shlwapi|advapi32|msimg32|winmm|msvcrt|api-ms-win-.*|ucrtbase)\.dll$' || true)
+            if [ -n "$BAD" ]; then echo "::error::$EXE needs extra DLLs that Winlator does not have: $BAD"; FAIL=1; fi
+          done
+          exit $FAIL
+
+      - name: Start-up test under Wine (x64, 12 seconds)
+        continue-on-error: true
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends wine64 xvfb xauth >/dev/null 2>&1 || true
+          WINE=$(command -v wine || command -v wine64 || echo /usr/lib/wine/wine64)
+          export WINEPREFIX="$RUNNER_TEMP/wp" WINEDEBUG="err+all,fixme-all" WINEDLLOVERRIDES="mscoree,mshtml="
+          mkdir -p "$WINEPREFIX" out
+          timeout 90 xvfb-run -a "$WINE" wineboot -i >/dev/null 2>&1 || true
+          set +e
+          timeout 12 xvfb-run -a "$WINE" out/FileAngel_x64.exe > out/wine_x64.log 2>&1
+          RC=$?
+          set -e
+          {
+            echo '### Start-up test (Wine, x64)'
+            if [ $RC -eq 124 ]; then echo 'FileAngel_x64.exe started and was still running after 12 s - OK.'
+            else echo "FileAngel_x64.exe stopped by itself (exit code $RC) - it may have crashed. Last Wine messages:"; echo '```'; tail -n 30 out/wine_x64.log; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "wine exit code: $RC"; tail -n 30 out/wine_x64.log || true
+          exit 0
+
+      - name: Setup test under Wine (silent install, check files and shortcut, uninstall)
+        continue-on-error: true
+        shell: bash
+        run: |
+          WINE=$(command -v wine || command -v wine64 || echo /usr/lib/wine/wine64)
+          export WINEPREFIX="$RUNNER_TEMP/wp" WINEDEBUG="err+all,fixme-all" WINEDLLOVERRIDES="mscoree,mshtml="
+          set +e
+          {
+            echo '### Setup test (Wine, x64 setup)'
+            if [ ! -f out/FileAngel_Setup_x64.exe ]; then echo 'Setup was not built - skipped.'; exit 0; fi
+            timeout 90 xvfb-run -a "$WINE" out/FileAngel_Setup_x64.exe /S '/D=C:\FilesSetupTest' > out/wine_setup.log 2>&1; echo "install exit code: $?"
+            DR="$WINEPREFIX/drive_c/FilesSetupTest"
+            for F in FileAngel.exe Uninstall.exe install.log; do [ -f "$DR/$F" ] && echo "- $F installed" || echo "- **$F MISSING**"; done
+            LNK=$(find "$WINEPREFIX/drive_c" -iname 'FileAngel*.lnk' 2>/dev/null | head -n 3); echo "- shortcuts: ${LNK:-none found}"
+            timeout 90 xvfb-run -a "$WINE" "C:\\FilesSetupTest\\Uninstall.exe" /S >> out/wine_setup.log 2>&1; echo "uninstall exit code: $?"
+            sleep 6
+            [ -f "$DR/FileAngel.exe" ] && echo '- **FileAngel.exe still present after uninstall**' || echo '- uninstall removed the program'
+            echo '```'; tail -n 15 out/wine_setup.log; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Put compiler errors on the run summary page
+        if: failure()
+        shell: bash
+        run: |
+          echo '### Compiler errors' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          (grep -h -m 60 -B2 -A4 -E "error|undefined reference|cannot find" out/build_x86.log out/build_x64.log out/setup_x86.log out/setup_x64.log 2>/dev/null || echo "no compiler log found - see the first failed step") >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the programs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileAngel
+          if-no-files-found: ignore
+          path: |
+            out/FileAngel_x86.exe
+            out/FileAngel_x64.exe
+            out/FileAngel_Setup_x86.exe
+            out/FileAngel_Setup_x64.exe
+            out/FileAngel_Setup_x86_x64.exe
+            out/build_x86.log
+            out/build_x64.log
+            out/setup_x86.log
+            out/setup_x64.log
+            out/setup_x86_x64.log
+            out/wine_x64.log
+            out/wine_setup.log
+
+      - name: Attach to a GitHub Release (only when you push a tag like v1.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/FileAngel_x86.exe
+            out/FileAngel_x64.exe
+            out/FileAngel_Setup_x86.exe
+            out/FileAngel_Setup_x64.exe
+            out/FileAngel_Setup_x86_x64.exe
