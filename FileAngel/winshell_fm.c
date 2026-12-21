@@ -4165,6 +4165,7 @@ static int write_utf8_file(const WCHAR *path, const WCHAR *w, int n) {
 }
 static void cfg_validate(void);
 static int g_viewer;                 /* running as the stand-alone Viewer app: never write the shared settings */
+static int g_about_only;             /* FileAngel.exe --about (started by DeskMon): show the About / info panel only, then exit */
 static WCHAR g_vfile[MAX_PATH];     /* the file shown by the Viewer */
 /* ---- locked folder views: a folder keeps its own view / sort / icon size ("path|view|sort|dirs|asc|iconsize|thumbs") ---- */
 typedef struct { WCHAR view[16], sort[16], dirs[8]; int asc, isz, thumbs; } VLS;
@@ -4222,8 +4223,9 @@ static void cfg_init_paths(void) {
     WCHAR pd[MAX_PATH];
     if (!GetEnvironmentVariableW(L"PROGRAMDATA", pd, MAX_PATH)) lstrcpyW(pd, L"C:\\ProgramData");
     wfmt(CONFIG_DIR, MAX_PATH, L"%ls\\FileAngel", pd);
-    { WCHAR old[MAX_PATH]; wfmt(old, MAX_PATH, L"%ls\\WinShell", pd); if (GetFileAttributesW(CONFIG_DIR) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES) MoveFileW(old, CONFIG_DIR); }   /* settings of the older name come along */
     wfmt(CONFIG_PATH, MAX_PATH, L"%ls\\fm_config.json", CONFIG_DIR);
+    /* The folder %ProgramData%\\WinShell belongs to DeskMon (its settings and the default look). It is NEVER moved or touched; only an old fm_config.json is copied over once. */
+    if (GetFileAttributesW(CONFIG_PATH) == INVALID_FILE_ATTRIBUTES) { WCHAR old[MAX_PATH]; wfmt(old, MAX_PATH, L"%ls\\WinShell\\fm_config.json", pd); if (GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES) { SHCreateDirectoryExW(NULL, CONFIG_DIR, NULL); CopyFileW(old, CONFIG_PATH, TRUE); } }
 }
 static void cfg_load(void) {
     cfg_defaults();
@@ -13752,7 +13754,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_APP_OPENFILE: { WCHAR *op = (WCHAR *)lp; if (op) { if (path_exists(op)) open_file_path(op); free(op); } return 0; }
         case WM_APP_TASKDONE: { JobRes *jr = (JobRes *)lp; job_release(); wlb_commit_pending(); if (C.auto_refresh) { reload(1); pane_reload_others(); } if (jr) toast(jr->msg); if (GetForegroundWindow() != h) FlashWindow(h, TRUE);
         if (jr && jr->errs > 0) pg_report_raw(jr->msg, jr->errs, jr->nerr, jr->errlog); else if (jr && !jr->cancelled && jr->msg[0]) MessageBeep(MB_OK); free(jr); return 0; }
-    case WM_APP + 9: show_about(); return 0;
+    case WM_APP + 9: show_about(); if (g_about_only) DestroyWindow(h); return 0;
     case WM_TIMER:
         if (wp == TIMER_SEARCH) { KillTimer(h, TIMER_SEARCH); apply_search_text(); }
         else if (wp == TIMER_UI) { poll_search(); pv_app_poll(); pane_tick(); if (S.toast[0] && GetTickCount() - S.toast_t > 2900 && GetTickCount() - S.toast_t < 3500) redraw(); if (g_thumb_more) redraw(); if (pg_any_active()) redraw(); }
@@ -13813,14 +13815,16 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show) {
     int argc = 0; WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc); WCHAR open_path[MAX_PATH] = L"", gs_start[MAX_PATH] = L""; int pc_start = 0;
     for (int i = 1; i < argc; i++) { if (!wcscmp(argv[i], L"--open") && i + 1 < argc) scpy(open_path, MAX_PATH, argv[++i]); else if (argv[i][0] != '-' && !open_path[0]) scpy(open_path, MAX_PATH, argv[i]); }
     for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--safe")) g_safe = 1;
+    for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--about")) g_about_only = 1;
+    if (g_about_only) { HWND run = FindWindowW(FM_CLASS, NULL); if (run) { PostMessageW(run, WM_APP + 9, 0, 0); return 0; } open_path[0] = 0; }   /* FileAngel is already open: it shows the panel */
 #ifdef VIEWER_EXE
     g_viewer = 1;
 #endif
     for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--viewer")) g_viewer = 1;
     if (g_viewer) { if (!viewer_pick(open_path)) return 0; scpy(g_vfile, MAX_PATH, open_path); parent_of(g_vfile, open_path); }
     SetUnhandledExceptionFilter(crash_filter); SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    HANDLE mtx = g_viewer ? NULL : CreateMutexW(NULL, FALSE, FM_MUTEX); g_mtx = mtx;
-    if (!g_viewer && GetLastError() == ERROR_ALREADY_EXISTS) { HWND w = FindWindowW(FM_CLASS, NULL); if (w) { if (open_path[0]) { COPYDATASTRUCT cd = { 0, (lstrlenW(open_path) + 1) * sizeof(WCHAR), open_path }; SendMessageW(w, WM_COPYDATA, 0, (LPARAM)&cd); } if (IsIconic(w)) ShowWindow(w, SW_RESTORE); SetForegroundWindow(w); } return 0; }
+    HANDLE mtx = (g_viewer || g_about_only) ? NULL : CreateMutexW(NULL, FALSE, FM_MUTEX); g_mtx = mtx;
+    if (!g_viewer && !g_about_only && GetLastError() == ERROR_ALREADY_EXISTS) { HWND w = FindWindowW(FM_CLASS, NULL); if (w) { if (open_path[0]) { COPYDATASTRUCT cd = { 0, (lstrlenW(open_path) + 1) * sizeof(WCHAR), open_path }; SendMessageW(w, WM_COPYDATA, 0, (LPARAM)&cd); } if (IsIconic(w)) ShowWindow(w, SW_RESTORE); SetForegroundWindow(w); } return 0; }
     cfg_init_paths(); cfg_load(); lay_load_cur(); gdip_start(); doc_fonts_load(); pm_register();
     WNDCLASSEXW wc; memset(&wc, 0, sizeof wc); wc.cbSize = sizeof wc; wc.style = CS_DBLCLKS; wc.lpfnWndProc = wndproc; wc.hInstance = hi; wc.hCursor = LoadCursorW(NULL, IDC_ARROW); wc.lpszClassName = g_viewer ? L"WinShellFM.ViewerHost" : FM_CLASS;
     wc.hIcon = (HICON)LoadImageW(hi, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE); if (!wc.hIcon) wc.hIcon = LoadIconW(NULL, IDI_APPLICATION); wc.hIconSm = wc.hIcon; RegisterClassExW(&wc);
@@ -13833,7 +13837,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show) {
     if (!restored) { WCHAR p[MAX_PATH]; scpy(p, MAX_PATH, open_path[0] ? open_path : C.last_dir); if (p[0] && !is_special(p)) norm_path(p); if (p[0] && !is_special(p) && !dir_exists(p)) p[0] = 0; if (pc_start) p[0] = 0; else if (!p[0]) scpy(p, MAX_PATH, L"::quick"); tab_init(&S.tabs[0], p); S.ntabs = 1; S.cur = 0; } else if (open_path[0]) new_tab(open_path); else if (pc_start) new_tab(L"");
     vl_apply(curtab()->path); set_search_text(curtab()->filter); reload(0); set_title(); place_edits(); if (!g_viewer) { SetTimer(w, TIMER_UI, 250, NULL); SetTimer(w, TIMER_NAV, 2000, NULL); SetTimer(w, 9, 30000, NULL); SetTimer(w, 10, 6000, NULL); SetTimer(w, 11, 60000, NULL); }
     if (g_viewer) viewer_start(); else { if (!g_viewer && C.gs_auto && !gs_assoc_ok()) gs_associate_quiet();
-    ShowWindow(w, show); UpdateWindow(w); run_autostart(0); if (gs_start[0]) { scpy(g_gs_pending, MAX_PATH, gs_start); PostMessageW(w, WM_APP + 31, 0, 0); } }
-    if (!g_viewer) { int td = today_days(); if (C.about_day <= 0 || td - C.about_day >= 15) { C.about_day = td; cfg_save(); PostMessageW(w, WM_APP + 9, 0, 0); } }
+    if (!g_about_only) { ShowWindow(w, show); UpdateWindow(w); run_autostart(0); } if (gs_start[0]) { scpy(g_gs_pending, MAX_PATH, gs_start); PostMessageW(w, WM_APP + 31, 0, 0); } }
+    if (g_about_only) PostMessageW(w, WM_APP + 9, 0, 0);       /* the About panel opens only when DeskMon asks for it (first start of DeskMon, every 15 days, Settings > About) */
     fm_log("Files ready"); MSG m; while (GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } CloseHandle(mtx); return (int)m.wParam;
 }
