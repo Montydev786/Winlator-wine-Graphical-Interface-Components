@@ -107,3 +107,5 @@ W_(int) FrameRect(HDC, const RECT *, HBRUSH);
 
 typedef HANDLE HDWP;
 W_(HDWP) BeginDeferWindowPos(int); W_(HDWP) DeferWindowPos(HDWP, HWND, HWND, int, int, int, int, UINT); W_(BOOL) EndDeferWindowPos(HDWP);
+
+int _stricmp(const char *, const char *); char *_strdup(const char *);
